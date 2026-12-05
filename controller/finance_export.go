@@ -229,11 +229,11 @@ func ExportFinance(c *gin.Context) {
 		if nums := re.FindAllString(a.Content, -1); len(nums) > 0 {
 			if v, err := strconv.ParseInt(nums[len(nums)-1], 10, 64); err == nil {
 				if strings.Contains(a.Content, "Increased") {
-					return v, true
+					return a.UserId, v, true
 				}
 			}
 		}
-		return 0, false
+		return a.UserId, 0, false
 	}
 	var adjusts []financeAdjustRow
 	for _, a := range audits {
