@@ -16,15 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Download, Loader2 } from 'lucide-react'
+import { Download, Loader2, Search } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
-import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Table,
   TableBody,
@@ -33,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import dayjs from '@/lib/dayjs'
 import { api } from '@/lib/http-client'
 import { toast } from 'sonner'
@@ -77,10 +76,10 @@ function defaultRange(): { start: Date; end: Date } {
   return { start: now.startOf('month').toDate(), end: now.endOf('month').toDate() }
 }
 
-const day = (d?: Date) => (d ? dayjs(d).format('YYYY-MM-DD') : '')
-
 const money = (v: number | null | undefined, dp = 2) =>
   v === null || v === undefined ? '' : v.toFixed(dp)
+
+const day = (d?: Date) => (d ? dayjs(d).format('YYYY-MM-DD') : '')
 
 export function FinanceDetail() {
   const { t } = useTranslation()
@@ -173,6 +172,7 @@ export function FinanceDetail() {
               </Button>
             </CardContent>
           </Card>
+
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
               <TabsTrigger value='recharges'>{t('充值明细')}</TabsTrigger>
@@ -184,72 +184,72 @@ export function FinanceDetail() {
             {tab === 'recharges' ? (
               <Card>
                 <CardContent className='p-0'>
-                  <Card>
-                  <CardContent className='p-0'>
-                    <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t('充值记录ID')}</TableHead>
-                    <TableHead>{t('商户订单号')}</TableHead>
-                    <TableHead>{t('微信支付交易号')}</TableHead>
-                    <TableHead>{t('内部账户ID')}</TableHead>
-                    <TableHead>{t('支付成功时间')}</TableHead>
-                    <TableHead>{t('额度入账时间')}</TableHead>
-                    <TableHead>{t('实付金额(CNY)')}</TableHead>
-                    <TableHead>{t('到账额度($)')}</TableHead>
-                    <TableHead>{t('备注')}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(detail?.recharges ?? []).map((r, i) => (
-                    <TableRow key={i}>
-                      <TableCell>{r.id ?? ''}</TableCell>
-                      <TableCell className='font-mono text-xs'>{r.trade_no}</TableCell>
-                      <TableCell className='font-mono text-xs'>{r.wx_trade_no}</TableCell>
-                      <TableCell>{r.user_id ?? ''}</TableCell>
-                      <TableCell>{r.paid_at}</TableCell>
-                      <TableCell>{r.credit_at}</TableCell>
-                      <TableCell>{money(r.money)}</TableCell>
-                      <TableCell>{money(r.amount)}</TableCell>
-                      <TableCell className='text-muted-foreground text-xs'>{r.note}</TableCell>
-                    </TableRow>
-                  ))}
-                  {(detail?.recharges?.length ?? 0) === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={9} className='text-muted-foreground text-center'>
-                        {t('本账期无充值记录')}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-                </Table>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t('充值记录ID')}</TableHead>
+                        <TableHead>{t('商户订单号')}</TableHead>
+                        <TableHead>{t('微信支付交易号')}</TableHead>
+                        <TableHead>{t('内部账户ID')}</TableHead>
+                        <TableHead>{t('支付成功时间')}</TableHead>
+                        <TableHead>{t('额度入账时间')}</TableHead>
+                        <TableHead>{t('实付金额(CNY)')}</TableHead>
+                        <TableHead>{t('到账额度($)')}</TableHead>
+                        <TableHead>{t('备注')}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(detail?.recharges ?? []).map((r, i) => (
+                        <TableRow key={i}>
+                          <TableCell>{r.id ?? ''}</TableCell>
+                          <TableCell className='font-mono text-xs'>{r.trade_no}</TableCell>
+                          <TableCell className='font-mono text-xs'>{r.wx_trade_no}</TableCell>
+                          <TableCell>{r.user_id ?? ''}</TableCell>
+                          <TableCell>{r.paid_at}</TableCell>
+                          <TableCell>{r.credit_at}</TableCell>
+                          <TableCell>{money(r.money)}</TableCell>
+                          <TableCell>{money(r.amount)}</TableCell>
+                          <TableCell className='text-muted-foreground text-xs'>{r.note}</TableCell>
+                        </TableRow>
+                      ))}
+                      {(detail?.recharges?.length ?? 0) === 0 && (
+                        <TableRow>
+                          <TableCell colSpan={9} className='text-muted-foreground text-center'>
+                            {t('本账期无充值记录')}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
                 </CardContent>
               </Card>
             ) : (
               <div className='flex h-full min-h-0 flex-col gap-3'>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                    <TableHead>{t('内部账户ID')}</TableHead>
-                    <TableHead>{t('期初额度($)')}</TableHead>
-                      <TableHead>{t('充值入账($)')}</TableHead>
-                      <TableHead>{t('消费($)')}</TableHead>
-                      <TableHead>{t('赠送-调整($)')}</TableHead>
-                      <TableHead>{t('期末额度($)')}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(detail?.accounts ?? []).map((a) => (
-                      <TableRow key={a.user_id}>
-                      <TableCell>{a.user_id}</TableCell>
-                      <TableCell>{money(a.opening, 4)}</TableCell>
-                        <TableCell>{money(a.recharge)}</TableCell>
-                        <TableCell>{money(a.consume, 4)}</TableCell>
-                        <TableCell>{money(a.gift_adjust, 4)}</TableCell>
-                        <TableCell>{money(a.closing, 4)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
+                <Card>
+                  <CardContent className='p-0'>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t('内部账户ID')}</TableHead>
+                          <TableHead>{t('期初额度($)')}</TableHead>
+                          <TableHead>{t('充值入账($)')}</TableHead>
+                          <TableHead>{t('消费($)')}</TableHead>
+                          <TableHead>{t('赠送-调整($)')}</TableHead>
+                          <TableHead>{t('期末额度($)')}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(detail?.accounts ?? []).map((a) => (
+                          <TableRow key={a.user_id}>
+                            <TableCell>{a.user_id}</TableCell>
+                            <TableCell>{money(a.opening, 4)}</TableCell>
+                            <TableCell>{money(a.recharge)}</TableCell>
+                            <TableCell>{money(a.consume, 4)}</TableCell>
+                            <TableCell>{money(a.gift_adjust, 4)}</TableCell>
+                            <TableCell>{money(a.closing, 4)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
                     </Table>
                   </CardContent>
                 </Card>
