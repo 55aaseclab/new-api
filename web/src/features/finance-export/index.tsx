@@ -29,11 +29,12 @@ import { api } from '@/lib/http-client'
 import { toast } from 'sonner'
 
 function defaultRange(): { start: string; end: string } {
-  // SSC 账期：上月 6 日 ~ 本月 5 日（Asia/Shanghai，浏览器本地即按 UTC+8 运营）
+  // 账期口径：每月 1 日 ~ 月末
   const now = new Date()
-  const fmt = (d: Date) => d.toISOString().slice(0, 10)
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 6))
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 5))
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const start = new Date(now.getFullYear(), now.getMonth(), 1)
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0)
   return { start: fmt(start), end: fmt(end) }
 }
 
@@ -89,7 +90,7 @@ export function FinanceExport() {
       <SectionPageLayout.Content>
         <div className='mx-auto flex max-w-xl flex-col gap-4 py-4'>
           <p className='text-muted-foreground text-sm'>
-            {t('按日期范围导出财务明细（Asia/Shanghai，起止均含）：充值明细、退款明细、消费与余额、按账户/币种汇总、待核对。账期口径支持上月 6 日至本月 5 日。')}
+            {t('按日期范围导出财务明细（Asia/Shanghai，起止均含）：充值明细、退款明细、按账户汇总（期初/期末）。账期口径为每月 1 日至月末。')}
           </p>
           <div className='grid grid-cols-2 gap-4'>
             <div className='flex flex-col gap-2'>
