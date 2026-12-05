@@ -446,7 +446,7 @@ func ExportFinance(c *gin.Context) {
 				if !inRange {
 					continue
 				}
-				financeTextRow(f, sheetReview, r, []interface{}{"pay-gateway", o.OutTradeNo, "已支付", float64(o.MoneyCents) / 100, financeFmt(o.CreatedAt), "待核对：网关侧无对应充值记录（可能回调未达）"})
+				financeTextRow(f, sheetReview, r, []interface{}{"pay-gateway", o.OutTradeNo, "已支付", float64(*o.MoneyCents) / 100, financeFmt(o.CreatedAt), "待核对：网关侧无对应充值记录（可能回调未达）"})
 				r++
 				reviewCount++
 			}
@@ -454,7 +454,7 @@ func ExportFinance(c *gin.Context) {
 		// unpaid/failed orders inside the range (not on WeChat bill, listed for completeness)
 		for _, o := range ordersByTrade {
 			if o.Status != 1 && o.CreatedAt >= startSec && o.CreatedAt < endSec {
-				financeTextRow(f, sheetReview, r, []interface{}{"pay-gateway", o.OutTradeNo, map[int]string{0: "未支付", 2: "已关闭"}[o.Status], float64(o.MoneyCents) / 100, financeFmt(o.CreatedAt), "未支付订单，不会出现在微信账单"})
+				financeTextRow(f, sheetReview, r, []interface{}{"pay-gateway", o.OutTradeNo, map[int]string{0: "未支付", 2: "已关闭"}[o.Status], float64(*o.MoneyCents) / 100, financeFmt(o.CreatedAt), "未支付订单，不会出现在微信账单"})
 				r++
 				reviewCount++
 			}
