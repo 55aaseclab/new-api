@@ -218,7 +218,7 @@ export function FinanceDetail() {
             </TabsList>
           </Tabs>
 
-          <div className='min-h-0 flex-1'>
+          <div className='min-h-0 flex-1 overflow-auto'>
             {tab === 'recharges' ? (
               <Card>
                 <CardContent className='p-0'>
