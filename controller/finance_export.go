@@ -200,8 +200,8 @@ func ExportFinance(c *gin.Context) {
 		UserId    int             `json:"user_id"`
 		Action    string          `json:"action"`
 		Content   string          `json:"content"`
-		CreatedAt int64           `json:"created_at"`
-		Other     json.RawMessage `json:"other"`
+		CreatedAt int64  `json:"created_at"`
+		Other     string `json:"other"`
 	}
 	var audits []auditRow
 	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? AND created_at < ? ORDER BY created_at, id`, startSec, endSec).Scan(&audits).Error
@@ -220,7 +220,7 @@ func ExportFinance(c *gin.Context) {
 				} `json:"params"`
 			} `json:"op"`
 		}
-		if err := json.Unmarshal(a.Other, &o); err == nil && (o.Op.Params.To != 0 || o.Op.Params.From != 0) {
+		if err := json.Unmarshal([]byte(a.Other), &o); err == nil && (o.Op.Params.To != 0 || o.Op.Params.From != 0) {
 			uid := o.Op.Params.TargetUserID
 			if uid == 0 {
 				uid = a.UserId
@@ -266,10 +266,10 @@ func ExportFinance(c *gin.Context) {
 	}
 	_ = model.DB.Raw(`SELECT used_user_id AS u, SUM(quota) AS v FROM redemptions WHERE used_user_id > 0 AND redeemed_time >= ? GROUP BY used_user_id`, endSec).Scan(&redeemAfter)
 	var adjustAfter []struct {
-		UserId int             `json:"u"`
-		Total  int64           `json:"v"`
-		Other  json.RawMessage `json:"other"`
-		Content string         `json:"content"`
+		UserId  int    `json:"u"`
+		Total   int64  `json:"v"`
+		Other   string `json:"other"`
+		Content string `json:"content"`
 	}
 	_ = model.DB.Raw(`SELECT user_id AS u, 0 AS v, other, content FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? ORDER BY created_at, id`, endSec).Scan(&adjustAfter)
 	afterAdjust := map[int]int64{}
@@ -283,7 +283,7 @@ func ExportFinance(c *gin.Context) {
 				} `json:"params"`
 			} `json:"op"`
 		}
-		if json.Unmarshal(a.Other, &o) == nil {
+		if json.Unmarshal([]byte(a.Other), &o) == nil {
 			uid := o.Op.Params.TargetUserID
 			if uid == 0 {
 				uid = a.UserId
