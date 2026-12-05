@@ -152,29 +152,59 @@ export function FinanceDetail() {
       <SectionPageLayout.Content>
         <div className='flex h-full min-h-0 flex-col gap-4'>
           <Card>
-            <CardContent className='flex flex-wrap items-end gap-3 p-4'>
+            <CardContent className='flex flex-col gap-3 p-4'>
               <CompactDateTimeRangePicker
                 start={start}
                 end={end}
                 onChange={({ start: s2, end: e2 }) => {
                   setStart(s2)
                   setEnd(e2)
+                  load(day(s2), day(e2))
                 }}
                 className='sm:w-72'
               />
-              <Button
-                type='button'
-                onClick={() => load(day(start), day(end))}
-                disabled={busy}
-                aria-busy={busy}
-              >
-                {busy && <Loader2 className='animate-spin' />}
-                {t('Search')}
-              </Button>
-              <Button variant='outline' onClick={() => exportExcel(tab)} disabled={busy}>
-                <Download className='mr-1 size-4' />
-                {t('Export Excel')}
-              </Button>
+              <div className='flex flex-wrap items-end justify-between gap-3'>
+                <div className='text-muted-foreground flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm'>
+                  {tab === 'recharges' ? (
+                    <>
+                      <span>
+                        {t('总实付金额(CNY)')}：
+                        <span className='text-foreground font-medium tabular-nums'>
+                          {(detail?.recharges ?? []).filter((r) => !r.note).reduce((s, r) => s + r.money, 0).toFixed(2)}
+                        </span>
+                      </span>
+                      <span>
+                        {t('总到账额度($)')}：
+                        <span className='text-foreground font-medium tabular-nums'>
+                          {(detail?.recharges ?? []).filter((r) => !r.note).reduce((s, r) => s + (r.amount ?? 0), 0).toFixed(2)}
+                        </span>
+                      </span>
+                    </>
+                  ) : (
+                    <span>
+                      {t('总期末额度($)')}：
+                      <span className='text-foreground font-medium tabular-nums'>
+                        {(detail?.accounts ?? []).reduce((s, a) => s + a.closing, 0).toFixed(4)}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                <div className='flex items-center gap-2'>
+                  <Button
+                    type='button'
+                    size='sm'
+                    onClick={() => load(day(start), day(end))}
+                    disabled={busy}
+                    aria-busy={busy}
+                  >
+                    {busy && <Loader2 className='animate-spin' />}
+                    {t('Search')}
+                  </Button>
+                  <Button size='sm' variant='outline' onClick={() => exportExcel(tab)} disabled={busy}>
+                    {t('导出')}
+                  </Button>
+                </div>
+              </div>
             </CardContent>
           </Card>
 
