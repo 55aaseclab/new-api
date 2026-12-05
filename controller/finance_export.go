@@ -299,6 +299,42 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 	afterCheckin := map[int]int64{}
 	afterAdjust := map[int]int64{}
 	touch := map[int]bool{}
+	// invitation income (quota units): inviter earns QuotaForInvitee per invited
+	// registration in period. Rate history: $2 (1000000) before 2026-12-05,
+	// current option value since.
+	inviteRate := int64(1000000)
+	var rateOpt string
+	_ = model.DB.Raw(`SELECT value FROM options WHERE key = 'QuotaForInvitee'`).Scan(&rateOpt).Error
+	if v, err := strconv.ParseInt(strings.TrimSpace(rateOpt), 10, 64); err == nil && v > 0 {
+		inviteRate = v
+	}
+	rateBoundary := int64(1796467200) // 2026-12-05 00:00 +08:00 — rate changed 2 -> 20
+	inviteRateAt := func(createdAt int64) int64 {
+		if createdAt >= rateBoundary {
+			return inviteRate
+		}
+		return 1000000
+	}
+	type inviteeRow struct {
+		Id        int   `json:"id"`
+		InviterId int   `json:"inviter_id"`
+		CreatedAt int64 `json:"created_at"`
+	}
+	var invitees []inviteeRow
+	_ = model.DB.Raw(`SELECT id, inviter_id, created_at FROM users WHERE inviter_id > 0 AND deleted_at IS NULL`).Scan(&invitees)
+	inviteIncome := map[int]int64{}
+	createdInPeriod := map[int]bool{}
+	afterInvite := map[int]int64{}
+	for _, iv := range invitees {
+		rate := inviteRateAt(iv.CreatedAt)
+		if iv.CreatedAt >= startSec && iv.CreatedAt < endSec {
+			inviteIncome[iv.InviterId] += rate
+			touch[iv.InviterId] = true
+			createdInPeriod[iv.Id] = true
+		} else if iv.CreatedAt >= endSec {
+			afterInvite[iv.InviterId] += rate
+		}
+	}
 	for _, t := range topups {
 		inCredit[t.UserId] += int64(float64(t.Amount) * financeQuotaPerUsd)
 		touch[t.UserId] = true
