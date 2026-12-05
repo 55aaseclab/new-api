@@ -107,7 +107,7 @@ export function FinanceExport() {
             {busy ? t('Exporting…') : t('Export Excel')}
           </Button>
           <p className='text-muted-foreground text-xs'>
-            {t('订单号按文本写入；金额按原币种精确导出（微信侧以分为准）；账户使用内部 ID；退款列在当前网关版本为预留。')}
+            {t('订单号按文本写入；金额按原币种精确导出（微信侧以分为准）；账户使用内部 ID；退款暂未实现，预留。')}
           </p>
         </div>
       </SectionPageLayout.Content>
