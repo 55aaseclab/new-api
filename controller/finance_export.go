@@ -254,6 +254,14 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 		nameOf[u.Id] = u.Username
 		curOf[u.Id] = u.Quota
 	}
+	nameOfDeleted := func(id int) (string, bool) {
+		for _, u := range users {
+			if u.Id == id {
+				return "", false
+			}
+		}
+		return fmt.Sprintf("(已删除账号 #%d)", id), true
+	}
 	var consumeAfter []struct {
 		UserId int   `json:"u"`
 		Total  int64 `json:"v"`
@@ -435,8 +443,12 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 			// 注册赠送（含未捕获残差）并入赠送-调整，期初=0
 			giftUsd = ending - rechargeUsd - inviteUsd + consumeUsd
 		}
+		uname, deleted := nameOfDeleted(id)
+		if !deleted {
+			uname = nameOf[id]
+		}
 		detail.Accounts = append(detail.Accounts, financeAccount{
-			UserId: id, Username: nameOf[id], Opening: opening,
+			UserId: id, Username: uname, Opening: opening,
 			Recharge: rechargeUsd, Refund: 0,
 			Consume: consumeUsd, Invite: inviteUsd, GiftAdjust: giftUsd,
 			Closing: ending,
