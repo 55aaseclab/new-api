@@ -102,6 +102,11 @@ export function FinanceDetail() {
           params: { start: s, end: e },
           timeout: 120000,
         })
+        if (resp.data?.success === false) {
+          toast.error(resp.data?.message || t('加载失败：无权访问或服务端错误'))
+          setDetail(null)
+          return
+        }
         setDetail(resp.data?.data ?? null)
       } catch {
         toast.error(t('加载失败：无权访问或服务端错误'))
@@ -113,7 +118,7 @@ export function FinanceDetail() {
   )
 
   useEffect(() => {
-    load(init.start, init.end)
+    load(day(init.start), day(init.end))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
