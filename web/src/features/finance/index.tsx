@@ -16,14 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Download, Search } from 'lucide-react'
+import { Download, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
+import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Table,
@@ -33,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import dayjs from '@/lib/dayjs'
 import { api } from '@/lib/http-client'
 import { toast } from 'sonner'
 
@@ -70,15 +70,13 @@ interface FinanceDetailData {
   accounts: AccountRow[]
 }
 
-function defaultRange(): { start: string; end: string } {
+function defaultRange(): { start: Date; end: Date } {
   // 账期口径：每月 1 日 ~ 月末
-  const now = new Date()
-  const fmt = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  const start = new Date(now.getFullYear(), now.getMonth(), 1)
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-  return { start: fmt(start), end: fmt(end) }
+  const now = dayjs()
+  return { start: now.startOf('month').toDate(), end: now.endOf('month').toDate() }
 }
+
+const day = (d?: Date) => (d ? dayjs(d).format('YYYY-MM-DD') : '')
 
 const money = (v: number | null | undefined, dp = 2) =>
   v === null || v === undefined ? '' : v.toFixed(dp)
@@ -86,16 +84,16 @@ const money = (v: number | null | undefined, dp = 2) =>
 export function FinanceDetail() {
   const { t } = useTranslation()
   const init = defaultRange()
-  const [start, setStart] = useState(init.start)
-  const [end, setEnd] = useState(init.end)
+  const [start, setStart] = useState<Date | undefined>(init.start)
+  const [end, setEnd] = useState<Date | undefined>(init.end)
   const [tab, setTab] = useState('recharges')
   const [busy, setBusy] = useState(false)
   const [detail, setDetail] = useState<FinanceDetailData | null>(null)
 
   const load = useCallback(
     async (s: string, e: string) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e) || s > e) {
-        toast.error(t('请输入正确的日期范围（YYYY-MM-DD，起始 ≤ 结束）'))
+      if (!s || !e || s > e) {
+        toast.error(t('请选择正确的日期范围（起始 ≤ 结束）'))
         return
       }
       setBusy(true)
@@ -123,7 +121,7 @@ export function FinanceDetail() {
     setBusy(true)
     try {
       const resp = await api.get('/api/user/finance/export', {
-        params: { start, end },
+        params: { start: day(start), end: day(end) },
         responseType: 'blob',
         timeout: 120000,
       })
@@ -133,7 +131,7 @@ export function FinanceDetail() {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `finance_export_AS-00000062_${start.replaceAll('-', '')}-${end.replaceAll('-', '')}.xlsx`
+      a.download = `finance_export_AS-00000062_${day(start).replaceAll('-', '')}-${day(end).replaceAll('-', '')}.xlsx`
       a.click()
       URL.revokeObjectURL(url)
     } catch {
@@ -162,21 +160,23 @@ export function FinanceDetail() {
           </Tabs>
 
           <div className='flex flex-wrap items-end gap-3'>
-            <div className='flex flex-col gap-1'>
-              <Label htmlFor='fin-start' className='text-xs'>
-                {t('Start date')}
-              </Label>
-              <Input id='fin-start' type='date' value={start} onChange={(e) => setStart(e.target.value)} className='h-8 w-36' />
-            </div>
-            <div className='flex flex-col gap-1'>
-              <Label htmlFor='fin-end' className='text-xs'>
-                {t('End date')}
-              </Label>
-              <Input id='fin-end' type='date' value={end} onChange={(e) => setEnd(e.target.value)} className='h-8 w-36' />
-            </div>
-            <Button size='sm' onClick={() => load(start, end)} disabled={busy}>
-              <Search className='mr-1 size-4' />
-              {t('Query')}
+            <CompactDateTimeRangePicker
+              start={start}
+              end={end}
+              onChange={({ start: s2, end: e2 }) => {
+                setStart(s2)
+                setEnd(e2)
+              }}
+              className='sm:w-72'
+            />
+            <Button
+              type='button'
+              onClick={() => load(day(start), day(end))}
+              disabled={busy}
+              aria-busy={busy}
+            >
+              {busy && <Loader2 className='animate-spin' />}
+              {t('Search')}
             </Button>
           </div>
 
