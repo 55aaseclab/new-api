@@ -23,6 +23,7 @@ import {
   CreditCard,
   FileText,
   FlaskConical,
+  FileSpreadsheet,
   Key,
   LayoutDashboard,
   ListTodo,
@@ -133,6 +134,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
         id: 'admin',
         title: t('Admin'),
         items: [
+          {
+            title: t('Finance Export'),
+            url: '/finance-export',
+            icon: FileSpreadsheet,
+            requiredRole: ROLE.SUPER_ADMIN,
+          },
           {
             title: t('Channels'),
             url: '/channels',
