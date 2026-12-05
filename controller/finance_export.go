@@ -213,17 +213,19 @@ func ExportFinance(c *gin.Context) {
 	parseAdjust := func(a auditRow) (int, int64, bool) {
 		var o struct {
 			Op struct {
-				From         int64 `json:"from"`
-				To           int64 `json:"to"`
-				TargetUserID int   `json:"target_user_id"`
+				Params struct {
+					From         int64 `json:"from"`
+					To           int64 `json:"to"`
+					TargetUserID int   `json:"target_user_id"`
+				} `json:"params"`
 			} `json:"op"`
 		}
-		if err := json.Unmarshal(a.Other, &o); err == nil && (o.Op.To != 0 || o.Op.From != 0) {
-			uid := o.Op.TargetUserID
+		if err := json.Unmarshal(a.Other, &o); err == nil && (o.Op.Params.To != 0 || o.Op.Params.From != 0) {
+			uid := o.Op.Params.TargetUserID
 			if uid == 0 {
 				uid = a.UserId
 			}
-			return uid, o.Op.To - o.Op.From, true
+			return uid, o.Op.Params.To - o.Op.Params.From, true
 		}
 		re := regexp.MustCompile(`-?\d+`)
 		if nums := re.FindAllString(a.Content, -1); len(nums) > 0 {
@@ -243,10 +245,6 @@ func ExportFinance(c *gin.Context) {
 	}
 
 	// ---- 5. mutations after endSec (for opening/closing balance reconstruction) ----
-	after := func(sec int64) {
-		_ = sec
-	}
-	_ = after
 	var consumeAfter []struct {
 		UserId int   `json:"u"`
 		Total  int64 `json:"v"`
@@ -278,17 +276,19 @@ func ExportFinance(c *gin.Context) {
 	for _, a := range adjustAfter {
 		var o struct {
 			Op struct {
-				From         int64 `json:"from"`
-				To           int64 `json:"to"`
-				TargetUserID int   `json:"target_user_id"`
+				Params struct {
+					From         int64 `json:"from"`
+					To           int64 `json:"to"`
+					TargetUserID int   `json:"target_user_id"`
+				} `json:"params"`
 			} `json:"op"`
 		}
 		if json.Unmarshal(a.Other, &o) == nil {
-			uid := o.Op.TargetUserID
+			uid := o.Op.Params.TargetUserID
 			if uid == 0 {
 				uid = a.UserId
 			}
-			afterAdjust[uid] += o.Op.To - o.Op.From
+			afterAdjust[uid] += o.Op.Params.To - o.Op.Params.From
 		} else if strings.Contains(a.Content, "Increased") {
 			re := regexp.MustCompile(`-?\d+`)
 			if nums := re.FindAllString(a.Content, -1); len(nums) > 0 {
