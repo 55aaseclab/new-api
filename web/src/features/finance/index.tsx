@@ -150,9 +150,9 @@ export function FinanceDetail() {
     }
   }
 
-  const rechargeStats = (detail?.recharges ?? []).filter((r) => !r.note)
-  const totalMoney = rechargeStats.reduce((s, r) => s + r.money, 0)
-  const totalAmount = rechargeStats.reduce((s, r) => s + (r.amount ?? 0), 0)
+  const totalAmount = (detail?.recharges ?? [])
+    .filter((r) => !r.note)
+    .reduce((s, r) => s + (r.amount ?? 0), 0)
   const totalClosing = (detail?.accounts ?? []).reduce((s, a) => s + a.closing, 0)
 
   return (
@@ -175,16 +175,10 @@ export function FinanceDetail() {
               <div className='flex flex-wrap items-end justify-between gap-3'>
                 <div className='text-muted-foreground flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm'>
                   {tab === 'recharges' ? (
-                    <>
-                      <span>
-                        {t('总实付金额(CNY)')}：
-                        <span className='text-foreground font-medium tabular-nums'>{totalMoney.toFixed(2)}</span>
-                      </span>
-                      <span>
-                        {t('总到账额度($)')}：
-                        <span className='text-foreground font-medium tabular-nums'>{totalAmount.toFixed(2)}</span>
-                      </span>
-                    </>
+                    <span>
+                      {t('总到账额度($)')}：
+                      <span className='text-foreground font-medium tabular-nums'>{totalAmount.toFixed(2)}</span>
+                    </span>
                   ) : (
                     <span>
                       {t('总期末额度($)')}：
