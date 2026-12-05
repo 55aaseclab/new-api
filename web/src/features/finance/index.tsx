@@ -21,7 +21,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -145,48 +144,44 @@ export function FinanceDetail() {
   }
 
   return (
-    <SectionPageLayout>
-      <SectionPageLayout.Title>
-        <span className='inline-flex min-w-0 items-center gap-2'>
-          <span className='truncate'>{t('Finance Detail')}</span>
-          <Badge variant='outline' className='shrink-0'>
-            AS-00000062
-          </Badge>
-        </span>
-      </SectionPageLayout.Title>
+    <SectionPageLayout fixedContent>
+      <SectionPageLayout.Title>{t('Finance Detail')}</SectionPageLayout.Title>
       <SectionPageLayout.Actions>
-        <div className='flex flex-wrap items-end gap-3'>
-          <div className='flex flex-col gap-1'>
-            <Label htmlFor='fin-start' className='text-xs'>
-              {t('Start date')}
-            </Label>
-            <Input id='fin-start' type='date' value={start} onChange={(e) => setStart(e.target.value)} className='h-8 w-36' />
-          </div>
-          <div className='flex flex-col gap-1'>
-            <Label htmlFor='fin-end' className='text-xs'>
-              {t('End date')}
-            </Label>
-            <Input id='fin-end' type='date' value={end} onChange={(e) => setEnd(e.target.value)} className='h-8 w-36' />
-          </div>
-          <Button size='sm' onClick={() => load(start, end)} disabled={busy}>
-            <Search className='mr-1 size-4' />
-            {t('Query')}
-          </Button>
-          <Button size='sm' variant='outline' onClick={exportExcel} disabled={busy}>
-            <Download className='mr-1 size-4' />
-            {t('Export Excel')}
-          </Button>
-        </div>
+        <Button variant='outline' size='sm' onClick={exportExcel} disabled={busy}>
+          <Download className='mr-1 size-4' />
+          {t('Export Excel')}
+        </Button>
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList>
-            <TabsTrigger value='recharges'>{t('充值明细')}</TabsTrigger>
-            <TabsTrigger value='accounts'>{t('按账户汇总')}</TabsTrigger>
-          </TabsList>
+        <div className='flex h-full min-h-0 flex-col gap-4'>
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
+              <TabsTrigger value='recharges'>{t('充值明细')}</TabsTrigger>
+              <TabsTrigger value='accounts'>{t('按账户汇总')}</TabsTrigger>
+            </TabsList>
+          </Tabs>
 
-          {tab === 'recharges' && (
-            <div className='mt-4'>
+          <div className='flex flex-wrap items-end gap-3'>
+            <div className='flex flex-col gap-1'>
+              <Label htmlFor='fin-start' className='text-xs'>
+                {t('Start date')}
+              </Label>
+              <Input id='fin-start' type='date' value={start} onChange={(e) => setStart(e.target.value)} className='h-8 w-36' />
+            </div>
+            <div className='flex flex-col gap-1'>
+              <Label htmlFor='fin-end' className='text-xs'>
+                {t('End date')}
+              </Label>
+              <Input id='fin-end' type='date' value={end} onChange={(e) => setEnd(e.target.value)} className='h-8 w-36' />
+            </div>
+            <Button size='sm' onClick={() => load(start, end)} disabled={busy}>
+              <Search className='mr-1 size-4' />
+              {t('Query')}
+            </Button>
+          </div>
+
+          <div className='min-h-0 flex-1'>
+            {tab === 'recharges' ? (
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -224,41 +219,39 @@ export function FinanceDetail() {
                   )}
                 </TableBody>
               </Table>
-            </div>
-          )}
-
-          {tab === 'accounts' && (
-            <div className='mt-4'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t('内部账户ID')}</TableHead>
-                    <TableHead>{t('用户名')}</TableHead>
-                    <TableHead>{t('期初额度($)')}</TableHead>
-                    <TableHead>{t('充值入账($)')}</TableHead>
-                    <TableHead>{t('消费($)')}</TableHead>
-                    <TableHead>{t('赠送-调整($)')}</TableHead>
-                    <TableHead>{t('期末额度($)')}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(detail?.accounts ?? []).map((a) => (
-                    <TableRow key={a.user_id}>
-                      <TableCell>{a.user_id}</TableCell>
-                      <TableCell>{a.username}</TableCell>
-                      <TableCell>{money(a.opening, 4)}</TableCell>
-                      <TableCell>{money(a.recharge)}</TableCell>
-                      <TableCell>{money(a.consume, 4)}</TableCell>
-                      <TableCell>{money(a.gift_adjust, 4)}</TableCell>
-                      <TableCell>{money(a.closing, 4)}</TableCell>
+            ) : (
+              <div className='flex h-full min-h-0 flex-col gap-3'>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t('内部账户ID')}</TableHead>
+                      <TableHead>{t('用户名')}</TableHead>
+                      <TableHead>{t('期初额度($)')}</TableHead>
+                      <TableHead>{t('充值入账($)')}</TableHead>
+                      <TableHead>{t('消费($)')}</TableHead>
+                      <TableHead>{t('赠送-调整($)')}</TableHead>
+                      <TableHead>{t('期末额度($)')}</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              <p className='text-muted-foreground mt-3 text-xs'>{detail?.refund_note}</p>
-            </div>
-          )}
-        </Tabs>
+                  </TableHeader>
+                  <TableBody>
+                    {(detail?.accounts ?? []).map((a) => (
+                      <TableRow key={a.user_id}>
+                        <TableCell>{a.user_id}</TableCell>
+                        <TableCell>{a.username}</TableCell>
+                        <TableCell>{money(a.opening, 4)}</TableCell>
+                        <TableCell>{money(a.recharge)}</TableCell>
+                        <TableCell>{money(a.consume, 4)}</TableCell>
+                        <TableCell>{money(a.gift_adjust, 4)}</TableCell>
+                        <TableCell>{money(a.closing, 4)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                <p className='text-muted-foreground text-xs'>{detail?.refund_note}</p>
+              </div>
+            )}
+          </div>
+        </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>
   )
