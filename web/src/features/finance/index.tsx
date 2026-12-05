@@ -182,7 +182,11 @@ export function FinanceDetail() {
 
           <div className='min-h-0 flex-1'>
             {tab === 'recharges' ? (
-              <Table>
+              <Card>
+                <CardContent className='p-0'>
+                  <Card>
+                  <CardContent className='p-0'>
+                    <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t('充值记录ID')}</TableHead>
@@ -218,7 +222,9 @@ export function FinanceDetail() {
                     </TableRow>
                   )}
                 </TableBody>
-              </Table>
+                </Table>
+                </CardContent>
+              </Card>
             ) : (
               <div className='flex h-full min-h-0 flex-col gap-3'>
                 <Table>
@@ -244,7 +250,9 @@ export function FinanceDetail() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                    </Table>
+                  </CardContent>
+                </Card>
                 <p className='text-muted-foreground text-xs'>{detail?.refund_note}</p>
               </div>
             )}
