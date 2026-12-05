@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { SectionPageLayout } from '@/components/layout'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Table,
@@ -117,11 +118,11 @@ export function FinanceDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const exportExcel = async () => {
+  const exportExcel = async (currentTab: string) => {
     setBusy(true)
     try {
       const resp = await api.get('/api/user/finance/export', {
-        params: { start: day(start), end: day(end) },
+        params: { start: day(start), end: day(end), sheet: currentTab },
         responseType: 'blob',
         timeout: 120000,
       })
@@ -131,7 +132,7 @@ export function FinanceDetail() {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `finance_export_AS-00000062_${day(start).replaceAll('-', '')}-${day(end).replaceAll('-', '')}.xlsx`
+      a.download = `finance_${currentTab}_AS-00000062_${day(start).replaceAll('-', '')}-${day(end).replaceAll('-', '')}.xlsx`
       a.click()
       URL.revokeObjectURL(url)
     } catch {
@@ -144,41 +145,40 @@ export function FinanceDetail() {
   return (
     <SectionPageLayout fixedContent>
       <SectionPageLayout.Title>{t('Finance Detail')}</SectionPageLayout.Title>
-      <SectionPageLayout.Actions>
-        <Button variant='outline' size='sm' onClick={exportExcel} disabled={busy}>
-          <Download className='mr-1 size-4' />
-          {t('Export Excel')}
-        </Button>
-      </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='flex h-full min-h-0 flex-col gap-4'>
+          <Card>
+            <CardContent className='flex flex-wrap items-end gap-3 p-4'>
+              <CompactDateTimeRangePicker
+                start={start}
+                end={end}
+                onChange={({ start: s2, end: e2 }) => {
+                  setStart(s2)
+                  setEnd(e2)
+                }}
+                className='sm:w-72'
+              />
+              <Button
+                type='button'
+                onClick={() => load(day(start), day(end))}
+                disabled={busy}
+                aria-busy={busy}
+              >
+                {busy && <Loader2 className='animate-spin' />}
+                {t('Search')}
+              </Button>
+              <Button variant='outline' onClick={() => exportExcel(tab)} disabled={busy}>
+                <Download className='mr-1 size-4' />
+                {t('Export Excel')}
+              </Button>
+            </CardContent>
+          </Card>
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
               <TabsTrigger value='recharges'>{t('充值明细')}</TabsTrigger>
               <TabsTrigger value='accounts'>{t('按账户汇总')}</TabsTrigger>
             </TabsList>
           </Tabs>
-
-          <div className='flex flex-wrap items-end gap-3'>
-            <CompactDateTimeRangePicker
-              start={start}
-              end={end}
-              onChange={({ start: s2, end: e2 }) => {
-                setStart(s2)
-                setEnd(e2)
-              }}
-              className='sm:w-72'
-            />
-            <Button
-              type='button'
-              onClick={() => load(day(start), day(end))}
-              disabled={busy}
-              aria-busy={busy}
-            >
-              {busy && <Loader2 className='animate-spin' />}
-              {t('Search')}
-            </Button>
-          </div>
 
           <div className='min-h-0 flex-1'>
             {tab === 'recharges' ? (
