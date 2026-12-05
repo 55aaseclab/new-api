@@ -289,7 +289,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 		touch[t.UserId] = true
 	}
 	for _, a := range adjusts {
-		inCredit[a.UserId] += a.Delta
+		inGift[a.UserId] += a.Delta
 		touch[a.UserId] = true
 	}
 	for _, r := range consumes {
@@ -309,7 +309,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 	}
 	for _, a := range auditAfter {
 		if uid, d, ok := parseAdjust(a); ok {
-			afterCredit[uid] += d
+			afterGift[uid] += d
 		}
 	}
 	for _, r := range giftAfter {

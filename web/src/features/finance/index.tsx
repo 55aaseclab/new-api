@@ -224,9 +224,8 @@ export function FinanceDetail() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t('内部账户ID')}</TableHead>
-                      <TableHead>{t('用户名')}</TableHead>
-                      <TableHead>{t('期初额度($)')}</TableHead>
+                    <TableHead>{t('内部账户ID')}</TableHead>
+                    <TableHead>{t('期初额度($)')}</TableHead>
                       <TableHead>{t('充值入账($)')}</TableHead>
                       <TableHead>{t('消费($)')}</TableHead>
                       <TableHead>{t('赠送-调整($)')}</TableHead>
@@ -236,9 +235,8 @@ export function FinanceDetail() {
                   <TableBody>
                     {(detail?.accounts ?? []).map((a) => (
                       <TableRow key={a.user_id}>
-                        <TableCell>{a.user_id}</TableCell>
-                        <TableCell>{a.username}</TableCell>
-                        <TableCell>{money(a.opening, 4)}</TableCell>
+                      <TableCell>{a.user_id}</TableCell>
+                      <TableCell>{money(a.opening, 4)}</TableCell>
                         <TableCell>{money(a.recharge)}</TableCell>
                         <TableCell>{money(a.consume, 4)}</TableCell>
                         <TableCell>{money(a.gift_adjust, 4)}</TableCell>
