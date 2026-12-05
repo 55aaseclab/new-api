@@ -23,14 +23,15 @@ import { useTranslation } from 'react-i18next'
 import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Table,
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import dayjs from '@/lib/dayjs'
 import { api } from '@/lib/http-client'
@@ -57,7 +58,10 @@ interface AccountRow {
   recharge: number
   refund: number
   consume: number
-  gift_adjust: number
+  invite: number
+  redeem: number
+  checkin: number
+  adjust: number
   closing: number
 }
 
@@ -146,6 +150,11 @@ export function FinanceDetail() {
     }
   }
 
+  const rechargeStats = (detail?.recharges ?? []).filter((r) => !r.note)
+  const totalMoney = rechargeStats.reduce((s, r) => s + r.money, 0)
+  const totalAmount = rechargeStats.reduce((s, r) => s + (r.amount ?? 0), 0)
+  const totalClosing = (detail?.accounts ?? []).reduce((s, a) => s + a.closing, 0)
+
   return (
     <SectionPageLayout fixedContent>
       <SectionPageLayout.Title>{t('Finance Detail')}</SectionPageLayout.Title>
@@ -169,23 +178,17 @@ export function FinanceDetail() {
                     <>
                       <span>
                         {t('总实付金额(CNY)')}：
-                        <span className='text-foreground font-medium tabular-nums'>
-                          {(detail?.recharges ?? []).filter((r) => !r.note).reduce((s, r) => s + r.money, 0).toFixed(2)}
-                        </span>
+                        <span className='text-foreground font-medium tabular-nums'>{totalMoney.toFixed(2)}</span>
                       </span>
                       <span>
                         {t('总到账额度($)')}：
-                        <span className='text-foreground font-medium tabular-nums'>
-                          {(detail?.recharges ?? []).filter((r) => !r.note).reduce((s, r) => s + (r.amount ?? 0), 0).toFixed(2)}
-                        </span>
+                        <span className='text-foreground font-medium tabular-nums'>{totalAmount.toFixed(2)}</span>
                       </span>
                     </>
                   ) : (
                     <span>
                       {t('总期末额度($)')}：
-                      <span className='text-foreground font-medium tabular-nums'>
-                        {(detail?.accounts ?? []).reduce((s, a) => s + a.closing, 0).toFixed(4)}
-                      </span>
+                      <span className='text-foreground font-medium tabular-nums'>{totalClosing.toFixed(4)}</span>
                     </span>
                   )}
                 </div>
@@ -236,10 +239,10 @@ export function FinanceDetail() {
                     <TableBody>
                       {(detail?.recharges ?? []).map((r, i) => (
                         <TableRow key={i}>
-                          <TableCell>{r.id ?? ''}</TableCell>
+                          <TableCell>{r.id ?? '-'}</TableCell>
                           <TableCell className='font-mono text-xs'>{r.trade_no}</TableCell>
                           <TableCell className='font-mono text-xs'>{r.wx_trade_no}</TableCell>
-                          <TableCell>{r.user_id ?? ''}</TableCell>
+                          <TableCell>{r.user_id ?? '-'}</TableCell>
                           <TableCell>{r.paid_at}</TableCell>
                           <TableCell>{r.credit_at}</TableCell>
                           <TableCell>{money(r.money)}</TableCell>
@@ -268,8 +271,12 @@ export function FinanceDetail() {
                           <TableHead>{t('内部账户ID')}</TableHead>
                           <TableHead>{t('期初额度($)')}</TableHead>
                           <TableHead>{t('充值入账($)')}</TableHead>
+                          <TableHead>{t('退款扣回($)')}</TableHead>
                           <TableHead>{t('消费($)')}</TableHead>
-                          <TableHead>{t('赠送-调整($)')}</TableHead>
+                          <TableHead>{t('邀请所得($)')}</TableHead>
+                          <TableHead>{t('兑换码($)')}</TableHead>
+                          <TableHead>{t('签到($)')}</TableHead>
+                          <TableHead>{t('调整($)')}</TableHead>
                           <TableHead>{t('期末额度($)')}</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -279,8 +286,12 @@ export function FinanceDetail() {
                             <TableCell>{a.user_id}</TableCell>
                             <TableCell>{money(a.opening, 4)}</TableCell>
                             <TableCell>{money(a.recharge)}</TableCell>
+                            <TableCell>{money(a.refund)}</TableCell>
                             <TableCell>{money(a.consume, 4)}</TableCell>
-                            <TableCell>{money(a.gift_adjust, 4)}</TableCell>
+                            <TableCell>{money(a.invite)}</TableCell>
+                            <TableCell>{money(a.redeem)}</TableCell>
+                            <TableCell>{money(a.checkin, 4)}</TableCell>
+                            <TableCell>{money(a.adjust, 4)}</TableCell>
                             <TableCell>{money(a.closing, 4)}</TableCell>
                           </TableRow>
                         ))}
