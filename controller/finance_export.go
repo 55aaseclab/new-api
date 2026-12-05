@@ -65,7 +65,7 @@ type financeTopupRow struct {
 type financeOrderRow struct {
 	OutTradeNo string  `json:"out_trade_no"`
 	Status     int     `json:"status"`
-	MoneyCents int64   `json:"money_cents"`
+	MoneyCents *int64  `json:"money_cents"`
 	TradeNo    *string `json:"trade_no"`
 	PaidAt     *int64  `json:"paid_at"`
 	CreatedAt  int64   `json:"created_at"`
@@ -355,7 +355,7 @@ func ExportFinance(c *gin.Context) {
 	sheetCurrency := "按币种汇总"
 	sheetReview := "待核对"
 	for _, sh := range []string{sheetRecharge, sheetRefund, sheetConsume, sheetAccount, sheetCurrency, sheetReview} {
-		_ = f.NewSheet(sh)
+		_, _ = f.NewSheet(sh)
 	}
 	_ = f.DeleteSheet("Sheet1")
 
@@ -479,6 +479,6 @@ func ExportFinance(c *gin.Context) {
 	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
 	c.Header("X-Asset-No", financeAssetNo)
 	if err := f.Write(c.Writer); err != nil {
-		common.LogError(c, "finance export write failed: "+err.Error())
+		common.SysError("finance export write failed: " + err.Error())
 	}
 }
