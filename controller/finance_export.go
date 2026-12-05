@@ -210,12 +210,20 @@ func ExportFinance(c *gin.Context) {
 		To   int64 `json:"to"`
 		Mode string `json:"mode"`
 	}
-	parseDelta := func(a auditRow) (int64, bool) {
+	parseAdjust := func(a auditRow) (int, int64, bool) {
 		var o struct {
-			Op params `json:"op"`
+			Op struct {
+				From         int64 `json:"from"`
+				To           int64 `json:"to"`
+				TargetUserID int   `json:"target_user_id"`
+			} `json:"op"`
 		}
 		if err := json.Unmarshal(a.Other, &o); err == nil && (o.Op.To != 0 || o.Op.From != 0) {
-			return o.Op.To - o.Op.From, true
+			uid := o.Op.TargetUserID
+			if uid == 0 {
+				uid = a.UserId
+			}
+			return uid, o.Op.To - o.Op.From, true
 		}
 		re := regexp.MustCompile(`-?\d+`)
 		if nums := re.FindAllString(a.Content, -1); len(nums) > 0 {
@@ -229,8 +237,8 @@ func ExportFinance(c *gin.Context) {
 	}
 	var adjusts []financeAdjustRow
 	for _, a := range audits {
-		if d, okd := parseDelta(a); okd {
-			adjusts = append(adjusts, financeAdjustRow{UserId: a.UserId, Delta: d, TimeSec: a.CreatedAt, Content: a.Content})
+		if uid, d, okd := parseAdjust(a); okd {
+			adjusts = append(adjusts, financeAdjustRow{UserId: uid, Delta: d, TimeSec: a.CreatedAt, Content: a.Content})
 		}
 	}
 
@@ -269,10 +277,18 @@ func ExportFinance(c *gin.Context) {
 	afterAdjust := map[int]int64{}
 	for _, a := range adjustAfter {
 		var o struct {
-			Op params `json:"op"`
+			Op struct {
+				From         int64 `json:"from"`
+				To           int64 `json:"to"`
+				TargetUserID int   `json:"target_user_id"`
+			} `json:"op"`
 		}
 		if json.Unmarshal(a.Other, &o) == nil {
-			afterAdjust[a.UserId] += o.Op.To - o.Op.From
+			uid := o.Op.TargetUserID
+			if uid == 0 {
+				uid = a.UserId
+			}
+			afterAdjust[uid] += o.Op.To - o.Op.From
 		} else if strings.Contains(a.Content, "Increased") {
 			re := regexp.MustCompile(`-?\d+`)
 			if nums := re.FindAllString(a.Content, -1); len(nums) > 0 {
