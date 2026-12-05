@@ -265,6 +265,8 @@ func ExportFinance(c *gin.Context) {
 		Total  int64 `json:"v"`
 	}
 	_ = model.DB.Raw(`SELECT used_user_id AS u, SUM(quota) AS v FROM redemptions WHERE used_user_id > 0 AND redeemed_time >= ? GROUP BY used_user_id`, endSec).Scan(&redeemAfter)
+	afterCredit := map[int]int64{}
+
 	var adjustAfter []struct {
 		UserId  int    `json:"u"`
 		Total   int64  `json:"v"`
@@ -297,7 +299,6 @@ func ExportFinance(c *gin.Context) {
 			}
 		}
 	}
-	afterCredit := map[int]int64{}
 	for _, r := range creditAfter {
 		afterCredit[r.UserId] = r.Total
 	}
