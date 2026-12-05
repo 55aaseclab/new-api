@@ -135,8 +135,8 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
         title: t('Admin'),
         items: [
           {
-            title: t('Finance Export'),
-            url: '/finance-export',
+            title: t('Finance Detail'),
+            url: '/finance',
             icon: FileSpreadsheet,
             requiredRole: ROLE.SUPER_ADMIN,
           },
