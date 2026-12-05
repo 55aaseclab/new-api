@@ -419,8 +419,18 @@ func ExportFinance(c *gin.Context) {
 	sheetRecharge := "充值明细"
 	sheetRefund := "退款明细"
 	sheetAccount := "按账户汇总"
+	sheetParam := c.Query("sheet")
+	only := map[string]string{"recharges": sheetRecharge, "accounts": sheetAccount}
+	want := func(name string) bool {
+		if sheetParam == "" {
+			return true
+		}
+		return only[sheetParam] == name
+	}
 	for _, sh := range []string{sheetRecharge, sheetRefund, sheetAccount} {
-		_, _ = f.NewSheet(sh)
+		if want(sh) {
+			_, _ = f.NewSheet(sh)
+		}
 	}
 	_ = f.DeleteSheet("Sheet1")
 
@@ -435,7 +445,9 @@ func ExportFinance(c *gin.Context) {
 		_ = f.SetSheetRow(sheet, line, &cells)
 	}
 
-	textRow(sheetRecharge, 1, []interface{}{"充值记录ID", "商户订单号", "微信支付交易号", "内部账户ID", "支付成功时间", "额度入账时间", "实付金额(CNY)", "币种", "到账额度($)", "支付方式", "备注"})
+	if want(sheetRecharge) {
+		textRow(sheetRecharge, 1, []interface{}{"充值记录ID", "商户订单号", "微信支付交易号", "内部账户ID", "支付成功时间", "额度入账时间", "实付金额(CNY)", "币种", "到账额度($)", "支付方式", "备注"})
+	}
 	r := 2
 	var totalCents, totalAmount float64
 	for _, t := range detail.Recharges {
@@ -460,25 +472,37 @@ func ExportFinance(c *gin.Context) {
 		}
 		r++
 	}
-	textRow(sheetRecharge, r+1, []interface{}{"合计", "", "", "", "", "", totalCents, "CNY", totalAmount, "", ""})
-	numberStyle(sheetRecharge, "G", "0.00")
-	numberStyle(sheetRecharge, "I", "0.00")
+	if want(sheetRecharge) {
+		textRow(sheetRecharge, r+1, []interface{}{"合计", "", "", "", "", "", totalCents, "CNY", totalAmount, "", ""})
+		numberStyle(sheetRecharge, "G", "0.00")
+		numberStyle(sheetRecharge, "I", "0.00")
+	}
 
-	textRow(sheetRefund, 1, []interface{}{"退款单号", "微信退款单号", "原商户订单号", "退款成功时间", "退款金额(CNY)", "币种", "实际扣回额度($)"})
-	textRow(sheetRefund, 2, []interface{}{"", "", "", "", "", "", ""})
-	textRow(sheetRefund, 4, []interface{}{detail.RefundNote})
+	if want(sheetRefund) {
+		textRow(sheetRefund, 1, []interface{}{"退款单号", "微信退款单号", "原商户订单号", "退款成功时间", "退款金额(CNY)", "币种", "实际扣回额度($)"})
+		textRow(sheetRefund, 2, []interface{}{"", "", "", "", "", "", ""})
+		textRow(sheetRefund, 4, []interface{}{detail.RefundNote})
+	}
 
-	textRow(sheetAccount, 1, []interface{}{"内部账户ID", "用户名", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "赠送-调整($)", "期末额度($)"})
+	if want(sheetAccount) {
+		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "用户名", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "赠送-调整($)", "期末额度($)"})
+	}
 	r = 2
 	for _, a := range detail.Accounts {
-		textRow(sheetAccount, r, []interface{}{a.UserId, a.Username, a.Opening, a.Recharge, a.Refund, a.Consume, a.GiftAdjust, a.Closing})
+			textRow(sheetAccount, r, []interface{}{a.UserId, a.Username, a.Opening, a.Recharge, a.Refund, a.Consume, a.GiftAdjust, a.Closing})
 		r++
 	}
-	for col, code := range map[string]string{"C": "0.0000", "D": "0.00", "F": "0.0000", "G": "0.00", "H": "0.0000"} {
-		numberStyle(sheetAccount, col, code)
+	if want(sheetAccount) {
+		for col, code := range map[string]string{"C": "0.0000", "D": "0.00", "F": "0.0000", "G": "0.00", "H": "0.0000"} {
+			numberStyle(sheetAccount, col, code)
+		}
 	}
 
-	filename := fmt.Sprintf("finance_export_%s_%s-%s.xlsx", financeAssetNo, strings.ReplaceAll(startS, "-", ""), strings.ReplaceAll(endS, "-", ""))
+	affix := "export"
+	if sheetParam != "" {
+		affix = sheetParam
+	}
+	filename := fmt.Sprintf("finance_%s_%s_%s-%s.xlsx", affix, financeAssetNo, strings.ReplaceAll(startS, "-", ""), strings.ReplaceAll(endS, "-", ""))
 	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
 	c.Header("X-Asset-No", financeAssetNo)
