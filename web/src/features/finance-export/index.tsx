@@ -16,8 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Download } from 'lucide-react'
-import { useState } from 'react'
+import { Download, Search } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
@@ -25,8 +25,50 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { api } from '@/lib/http-client'
 import { toast } from 'sonner'
+
+interface RechargeRow {
+  id: number | null
+  trade_no: string
+  wx_trade_no: string
+  user_id: number | null
+  paid_at: string
+  credit_at: string
+  money: number
+  currency: string
+  amount: number | null
+  payment_method: string
+  note: string
+}
+
+interface AccountRow {
+  user_id: number
+  username: string
+  opening: number
+  recharge: number
+  refund: number
+  consume: number
+  gift_adjust: number
+  closing: number
+}
+
+interface FinanceDetail {
+  start: string
+  end: string
+  pay_ok: boolean
+  refund_note: string
+  recharges: RechargeRow[]
+  accounts: AccountRow[]
+}
 
 function defaultRange(): { start: string; end: string } {
   // 账期口径：每月 1 日 ~ 月末
@@ -38,18 +80,45 @@ function defaultRange(): { start: string; end: string } {
   return { start: fmt(start), end: fmt(end) }
 }
 
+const money = (v: number | null | undefined, dp = 2) =>
+  v === null || v === undefined ? '' : v.toFixed(dp)
+
 export function FinanceExport() {
   const { t } = useTranslation()
   const init = defaultRange()
   const [start, setStart] = useState(init.start)
   const [end, setEnd] = useState(init.end)
   const [busy, setBusy] = useState(false)
+  const [detail, setDetail] = useState<FinanceDetail | null>(null)
 
-  const download = async () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) {
-      toast.error(t('请输入正确的日期范围（YYYY-MM-DD，起始 ≤ 结束）'))
-      return
-    }
+  const load = useCallback(
+    async (s: string, e: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e) || s > e) {
+        toast.error(t('请输入正确的日期范围（YYYY-MM-DD，起始 ≤ 结束）'))
+        return
+      }
+      setBusy(true)
+      try {
+        const resp = await api.get('/api/user/finance/detail', {
+          params: { start: s, end: e },
+          timeout: 120000,
+        })
+        setDetail(resp.data?.data ?? null)
+      } catch {
+        toast.error(t('加载失败：无权访问或服务端错误'))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [t]
+  )
+
+  useEffect(() => {
+    load(init.start, init.end)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const exportExcel = async () => {
     setBusy(true)
     try {
       const resp = await api.get('/api/user/finance/export', {
@@ -66,12 +135,8 @@ export function FinanceExport() {
       a.download = `finance_export_AS-00000062_${start.replaceAll('-', '')}-${end.replaceAll('-', '')}.xlsx`
       a.click()
       URL.revokeObjectURL(url)
-    } catch (e: unknown) {
-      const msg =
-        (e as { response?: { data?: Blob } })?.response?.data instanceof Blob
-          ? t('导出失败：无权访问或服务端错误')
-          : t('导出失败：网络异常')
-      toast.error(msg)
+    } catch {
+      toast.error(t('导出失败：无权访问或服务端错误'))
     } finally {
       setBusy(false)
     }
@@ -88,11 +153,11 @@ export function FinanceExport() {
         </span>
       </SectionPageLayout.Title>
       <SectionPageLayout.Content>
-        <div className='mx-auto flex max-w-xl flex-col gap-4 py-4'>
+        <div className='flex flex-col gap-4 p-4'>
           <p className='text-muted-foreground text-sm'>
-            {t('按日期范围导出财务明细（Asia/Shanghai，起止均含）：充值明细、退款明细、按账户汇总（期初/期末）。账期口径为每月 1 日至月末。')}
+            {t('按日期范围查询财务明细（Asia/Shanghai，起止均含）：充值明细与按账户汇总。账期口径为每月 1 日至月末。')}
           </p>
-          <div className='grid grid-cols-2 gap-4'>
+          <div className='flex flex-wrap items-end gap-4'>
             <div className='flex flex-col gap-2'>
               <Label htmlFor='fin-start'>{t('Start date')}</Label>
               <Input id='fin-start' type='date' value={start} onChange={(e) => setStart(e.target.value)} />
@@ -101,14 +166,86 @@ export function FinanceExport() {
               <Label htmlFor='fin-end'>{t('End date')}</Label>
               <Input id='fin-end' type='date' value={end} onChange={(e) => setEnd(e.target.value)} />
             </div>
+            <Button onClick={() => load(start, end)} disabled={busy}>
+              <Search className='mr-2 size-4' />
+              {t('Query')}
+            </Button>
+            <Button variant='outline' onClick={exportExcel} disabled={busy}>
+              <Download className='mr-2 size-4' />
+              {t('Export Excel')}
+            </Button>
           </div>
-          <Button onClick={download} disabled={busy} className='w-full'>
-            <Download className='mr-2 size-4' />
-            {busy ? t('Exporting…') : t('Export Excel')}
-          </Button>
-          <p className='text-muted-foreground text-xs'>
-            {t('订单号按文本写入；金额按原币种精确导出（微信侧以分为准）；账户使用内部 ID；退款暂未实现，预留。')}
-          </p>
+
+          <div>
+            <p className='mb-2 text-sm font-medium'>{t('充值明细')}</p>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('充值记录ID')}</TableHead>
+                  <TableHead>{t('商户订单号')}</TableHead>
+                  <TableHead>{t('微信支付交易号')}</TableHead>
+                  <TableHead>{t('内部账户ID')}</TableHead>
+                  <TableHead>{t('支付成功时间')}</TableHead>
+                  <TableHead>{t('实付金额(CNY)')}</TableHead>
+                  <TableHead>{t('到账额度($)')}</TableHead>
+                  <TableHead>{t('备注')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(detail?.recharges ?? []).map((r, i) => (
+                  <TableRow key={i}>
+                    <TableCell>{r.id ?? ''}</TableCell>
+                    <TableCell className='font-mono text-xs'>{r.trade_no}</TableCell>
+                    <TableCell className='font-mono text-xs'>{r.wx_trade_no}</TableCell>
+                    <TableCell>{r.user_id ?? ''}</TableCell>
+                    <TableCell>{r.paid_at}</TableCell>
+                    <TableCell>{money(r.money)}</TableCell>
+                    <TableCell>{money(r.amount)}</TableCell>
+                    <TableCell className='text-muted-foreground text-xs'>{r.note}</TableCell>
+                  </TableRow>
+                ))}
+                {(detail?.recharges?.length ?? 0) === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={8} className='text-muted-foreground text-center'>
+                      {t('本账期无充值记录')}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div>
+            <p className='mb-2 text-sm font-medium'>{t('按账户汇总')}</p>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('内部账户ID')}</TableHead>
+                  <TableHead>{t('用户名')}</TableHead>
+                  <TableHead>{t('期初额度($)')}</TableHead>
+                  <TableHead>{t('充值入账($)')}</TableHead>
+                  <TableHead>{t('消费($)')}</TableHead>
+                  <TableHead>{t('赠送-调整($)')}</TableHead>
+                  <TableHead>{t('期末额度($)')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(detail?.accounts ?? []).map((a) => (
+                  <TableRow key={a.user_id}>
+                    <TableCell>{a.user_id}</TableCell>
+                    <TableCell>{a.username}</TableCell>
+                    <TableCell>{money(a.opening, 4)}</TableCell>
+                    <TableCell>{money(a.recharge)}</TableCell>
+                    <TableCell>{money(a.consume, 4)}</TableCell>
+                    <TableCell>{money(a.gift_adjust, 4)}</TableCell>
+                    <TableCell>{money(a.closing, 4)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          <p className='text-muted-foreground text-xs'>{detail?.refund_note}</p>
         </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>

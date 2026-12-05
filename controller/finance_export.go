@@ -37,29 +37,60 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// Finance export (AS-00000062): cashier-grade export reconciled against the
-// WeChat merchant bill. All dates are Asia/Shanghai (UTC+8, no DST); both
+// Finance detail/export (AS-00000062): cashier-grade data reconciled against
+// the WeChat merchant bill. All dates are Asia/Shanghai (UTC+8, no DST); both
 // boundary days are inclusive. Period attribution uses the WeChat paid_at
-// time (= top_ups.complete_time for settled rows).
+// time (= top_ups.complete_time for settled rows). Internal aggregation is in
+// quota units; dollar conversion happens only at emit time.
 const (
-	financeAssetNo    = "AS-00000062"
-	financePayDBPath  = "/data/pay-orders.db"
+	financeAssetNo     = "AS-00000062"
+	financePayDBPath   = "/data/pay-orders.db"
 	financeQuotaPerUsd = 500000.0
 )
 
 var financeCST = time.FixedZone("Asia/Shanghai", 8*3600)
 
+type financeRecharge struct {
+	Id            *int64  `json:"id"`
+	TradeNo       string  `json:"trade_no"`
+	WxTradeNo     string  `json:"wx_trade_no"`
+	UserId        *int    `json:"user_id"`
+	PaidAt        string  `json:"paid_at"`
+	CreditAt      string  `json:"credit_at"`
+	Money         float64 `json:"money"`
+	Currency      string  `json:"currency"`
+	Amount        *float64 `json:"amount"`
+	PaymentMethod string  `json:"payment_method"`
+	Note          string  `json:"note"`
+}
+
+type financeAccount struct {
+	UserId     int     `json:"user_id"`
+	Username   string  `json:"username"`
+	Opening    float64 `json:"opening"`
+	Recharge   float64 `json:"recharge"`
+	Refund     float64 `json:"refund"`
+	Consume    float64 `json:"consume"`
+	GiftAdjust float64 `json:"gift_adjust"`
+	Closing    float64 `json:"closing"`
+}
+
+type financeDetail struct {
+	Start      string            `json:"start"`
+	End        string            `json:"end"`
+	PayOK      bool              `json:"pay_ok"`
+	RefundNote string            `json:"refund_note"`
+	Recharges  []financeRecharge `json:"recharges"`
+	Accounts   []financeAccount  `json:"accounts"`
+}
+
 type financeTopupRow struct {
 	Id            int64   `json:"id"`
 	UserId        int     `json:"user_id"`
 	TradeNo       string  `json:"trade_no"`
-	Money         float64 `json:"money"`
 	Amount        int64   `json:"amount"`
 	CompleteTime  int64   `json:"complete_time"`
 	PaymentMethod string  `json:"payment_method"`
-	WxTradeNo     *string `json:"wx_trade_no"`
-	PaidAt        *int64  `json:"paid_at"`
-	MoneyCents    *int64  `json:"money_cents"`
 }
 
 type financeOrderRow struct {
@@ -72,11 +103,9 @@ type financeOrderRow struct {
 }
 
 type financeConsumeRow struct {
-	Id        int64  `json:"id"`
-	UserId    int    `json:"user_id"`
-	CreatedAt int64  `json:"created_at"`
-	Quota     int64  `json:"quota"`
-	ModelName string `json:"model_name"`
+	UserId    int   `json:"user_id"`
+	CreatedAt int64 `json:"created_at"`
+	Quota     int64 `json:"quota"`
 }
 
 type financeGiftRow struct {
@@ -89,7 +118,6 @@ type financeAdjustRow struct {
 	UserId  int   `json:"user_id"`
 	Delta   int64 `json:"delta"`
 	TimeSec int64 `json:"t"`
-	Content string
 }
 
 func financeParseRange(c *gin.Context) (int64, int64, string, string, bool) {
@@ -108,9 +136,7 @@ func financeParseRange(c *gin.Context) (int64, int64, string, string, bool) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "参数 start/end 需为 YYYY-MM-DD 且 start ≤ end"})
 		return 0, 0, "", "", false
 	}
-	startSec := st.Unix()
-	endSec := ed.AddDate(0, 0, 1).Unix() // inclusive end day
-	return startSec, endSec, startS, endS, true
+	return st.Unix(), ed.AddDate(0, 0, 1).Unix(), startS, endS, true
 }
 
 func financeFmt(ts int64) string {
@@ -120,8 +146,8 @@ func financeFmt(ts int64) string {
 	return time.Unix(ts, 0).In(financeCST).Format("2006-01-02 15:04:05")
 }
 
-func financeUsd(quota int64) float64 {
-	return float64(quota) / financeQuotaPerUsd
+func financeUsd(quota float64) float64 {
+	return quota / financeQuotaPerUsd
 }
 
 func financeOpenPayDB() (*gorm.DB, bool) {
@@ -132,35 +158,19 @@ func financeOpenPayDB() (*gorm.DB, bool) {
 	return payDB, true
 }
 
-func financeNumberStyle(f *excelize.File, sheet, col, fmtCode string) {
-	style, err := f.NewStyle(&excelize.Style{CustomNumFmt: &fmtCode})
-	if err == nil {
-		_ = f.SetColStyle(sheet, col, style)
-	}
-}
-
-func financeTextRow(f *excelize.File, sheet string, row int, cells []interface{}) {
-	line, _ := excelize.CoordinatesToCellName(1, row)
-	_ = f.SetSheetRow(sheet, line, &cells)
-}
-
-// ExportFinance serves GET /api/user/finance/export?start=YYYY-MM-DD&end=YYYY-MM-DD
-func ExportFinance(c *gin.Context) {
-	startSec, endSec, startS, endS, ok := financeParseRange(c)
-	if !ok {
-		return
-	}
+func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail {
+	detail := &financeDetail{Start: startS, End: endS, RefundNote: "覆盖范围说明：AS-00000062 固定版本 pay-gateway@806fdf0 未实现退款能力（源码无 refund 路径），当前账期无退款数据；跨月退款与同一订单多次部分退款的列已预留，退款归入其成功发生账期。"}
 	payDB, payOK := financeOpenPayDB()
+	detail.PayOK = payOK
 
-	// ---- 1. recharges: top_ups(success) ⊕ orders (by trade_no) ----
+	// settled recharges (new-api side)
 	var topups []financeTopupRow
 	if err := model.DB.Raw(`
-		SELECT id, user_id, trade_no, money, amount, complete_time, payment_method
+		SELECT id, user_id, trade_no, amount, complete_time, payment_method
 		FROM top_ups WHERE status = 'success'
 		  AND complete_time >= ? AND complete_time < ?
 		ORDER BY complete_time, id`, startSec, endSec).Scan(&topups).Error; err != nil {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "充值记录查询失败: " + err.Error()})
-		return
+		common.SysError("finance detail topups: " + err.Error())
 	}
 	tradeSet := map[string]bool{}
 	for _, t := range topups {
@@ -175,41 +185,28 @@ func ExportFinance(c *gin.Context) {
 			}
 		} else {
 			payOK = false
+			detail.PayOK = false
 		}
 	}
 
-	// ---- 2. consumption ----
+	// consumption, gifts, admin adjustments (all quota units, target-attributed)
 	var consumes []financeConsumeRow
-	if err := model.DB.Raw(`
-		SELECT id, user_id, created_at, quota, model_name
-		FROM logs WHERE type = 2 AND created_at >= ? AND created_at < ?
-		ORDER BY created_at, id`, startSec, endSec).Scan(&consumes).Error; err != nil {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "消费记录查询失败: " + err.Error()})
-		return
-	}
-
-	// ---- 3. gifts: checkins + redeemed codes ----
+	_ = model.DB.Raw(`SELECT user_id, created_at, quota FROM logs WHERE type = 2 AND created_at >= ? AND created_at < ?`, startSec, endSec).Scan(&consumes).Error
 	var checkins []financeGiftRow
 	_ = model.DB.Raw(`SELECT user_id, quota_awarded AS quota, created_at AS t FROM checkins WHERE created_at >= ? AND created_at < ?`, startSec, endSec).Scan(&checkins).Error
 	var redeems []financeGiftRow
 	_ = model.DB.Raw(`SELECT used_user_id AS user_id, quota, redeemed_time AS t FROM redemptions WHERE used_user_id > 0 AND redeemed_time >= ? AND redeemed_time < ?`, startSec, endSec).Scan(&redeems).Error
 
-	// ---- 4. adjustments: audit user.quota_* (delta from op.params from/to) ----
 	type auditRow struct {
-		Id        int64           `json:"id"`
-		UserId    int             `json:"user_id"`
-		Action    string          `json:"action"`
-		Content   string          `json:"content"`
+		Id        int64  `json:"id"`
+		UserId    int    `json:"user_id"`
+		Action    string `json:"action"`
+		Content   string `json:"content"`
 		CreatedAt int64  `json:"created_at"`
 		Other     string `json:"other"`
 	}
 	var audits []auditRow
 	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? AND created_at < ? ORDER BY created_at, id`, startSec, endSec).Scan(&audits).Error
-	type params struct {
-		From int64 `json:"from"`
-		To   int64 `json:"to"`
-		Mode string `json:"mode"`
-	}
 	parseAdjust := func(a auditRow) (int, int64, bool) {
 		var o struct {
 			Op struct {
@@ -229,22 +226,33 @@ func ExportFinance(c *gin.Context) {
 		}
 		re := regexp.MustCompile(`-?\d+`)
 		if nums := re.FindAllString(a.Content, -1); len(nums) > 0 {
-			if v, err := strconv.ParseInt(nums[len(nums)-1], 10, 64); err == nil {
-				if strings.Contains(a.Content, "Increased") {
-					return a.UserId, v, true
-				}
+			if v, err := strconv.ParseInt(nums[len(nums)-1], 10, 64); err == nil && strings.Contains(a.Content, "Increased") {
+				return a.UserId, v, true
 			}
 		}
 		return a.UserId, 0, false
 	}
 	var adjusts []financeAdjustRow
 	for _, a := range audits {
-		if uid, d, okd := parseAdjust(a); okd {
-			adjusts = append(adjusts, financeAdjustRow{UserId: uid, Delta: d, TimeSec: a.CreatedAt, Content: a.Content})
+		if uid, d, ok := parseAdjust(a); ok {
+			adjusts = append(adjusts, financeAdjustRow{UserId: uid, Delta: d, TimeSec: a.CreatedAt})
 		}
 	}
 
-	// ---- 5. mutations after endSec (for opening/closing balance reconstruction) ----
+	// balances: current + mutations after endSec (quota units)
+	type balRow struct {
+		Id       int    `json:"id"`
+		Username string `json:"username"`
+		Quota    int64  `json:"quota"`
+	}
+	var users []balRow
+	_ = model.DB.Raw(`SELECT id, username, quota FROM users`).Scan(&users)
+	nameOf := map[int]string{}
+	curOf := map[int]int64{}
+	for _, u := range users {
+		nameOf[u.Id] = u.Username
+		curOf[u.Id] = u.Quota
+	}
 	var consumeAfter []struct {
 		UserId int   `json:"u"`
 		Total  int64 `json:"v"`
@@ -255,88 +263,34 @@ func ExportFinance(c *gin.Context) {
 		Total  int64 `json:"v"`
 	}
 	_ = model.DB.Raw(`SELECT user_id AS u, SUM(amount) AS v FROM top_ups WHERE status='success' AND complete_time >= ? GROUP BY user_id`, endSec).Scan(&creditAfter)
-	var checkinAfter []struct {
+	var giftAfter []struct {
 		UserId int   `json:"u"`
 		Total  int64 `json:"v"`
 	}
-	_ = model.DB.Raw(`SELECT user_id AS u, SUM(quota_awarded) AS v FROM checkins WHERE created_at >= ? GROUP BY user_id`, endSec).Scan(&checkinAfter)
+	_ = model.DB.Raw(`SELECT user_id AS u, SUM(quota_awarded) AS v FROM checkins WHERE created_at >= ? GROUP BY user_id`, endSec).Scan(&giftAfter)
 	var redeemAfter []struct {
 		UserId int   `json:"u"`
 		Total  int64 `json:"v"`
 	}
 	_ = model.DB.Raw(`SELECT used_user_id AS u, SUM(quota) AS v FROM redemptions WHERE used_user_id > 0 AND redeemed_time >= ? GROUP BY used_user_id`, endSec).Scan(&redeemAfter)
-	afterCredit := map[int]int64{}
+	var auditAfter []auditRow
+	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? ORDER BY created_at, id`, endSec).Scan(&auditAfter)
 
-	var adjustAfter []struct {
-		UserId  int    `json:"u"`
-		Total   int64  `json:"v"`
-		Other   string `json:"other"`
-		Content string `json:"content"`
-	}
-	_ = model.DB.Raw(`SELECT user_id AS u, 0 AS v, other, content FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? ORDER BY created_at, id`, endSec).Scan(&adjustAfter)
-	for _, a := range adjustAfter {
-		var o struct {
-			Op struct {
-				Params struct {
-					From         int64 `json:"from"`
-					To           int64 `json:"to"`
-					TargetUserID int   `json:"target_user_id"`
-				} `json:"params"`
-			} `json:"op"`
-		}
-		if json.Unmarshal([]byte(a.Other), &o) == nil {
-			uid := o.Op.Params.TargetUserID
-			if uid == 0 {
-				uid = a.UserId
-			}
-			afterCredit[uid] += o.Op.Params.To - o.Op.Params.From
-		} else if strings.Contains(a.Content, "Increased") {
-			re := regexp.MustCompile(`-?\d+`)
-			if nums := re.FindAllString(a.Content, -1); len(nums) > 0 {
-				if v, e := strconv.ParseInt(nums[len(nums)-1], 10, 64); e == nil {
-					afterCredit[a.UserId] += v
-				}
-			}
-		}
-	}
-	for _, r := range creditAfter {
-		afterCredit[r.UserId] = r.Total
-	}
-	afterGift := map[int]int64{}
-	for _, r := range checkinAfter {
-		afterGift[r.UserId] += r.Total
-	}
-	for _, r := range redeemAfter {
-		afterGift[r.UserId] += r.Total
-	}
-	afterConsume := map[int]int64{}
-	for _, r := range consumeAfter {
-		afterConsume[r.UserId] = r.Total
-	}
-
-	// usernames
-	type unameRow struct {
-		Id       int    `json:"id"`
-		Username string `json:"username"`
-		Quota    int64  `json:"quota"`
-	}
-	var unames []unameRow
-	_ = model.DB.Raw(`SELECT id, username, quota FROM users`).Scan(&unames)
-	nameOf := map[int]string{}
-	curOf := map[int]int64{}
-	for _, u := range unames {
-		nameOf[u.Id] = u.Username
-		curOf[u.Id] = u.Quota
-	}
-
-	// aggregate per user
+	// per-user aggregation (quota units)
 	inCredit := map[int]int64{}
 	inConsume := map[int]int64{}
 	inGift := map[int]int64{}
+	afterCredit := map[int]int64{}
+	afterConsume := map[int]int64{}
+	afterGift := map[int]int64{}
 	touch := map[int]bool{}
 	for _, t := range topups {
-		inCredit[t.UserId] += t.Amount
+		inCredit[t.UserId] += int64(float64(t.Amount) * financeQuotaPerUsd)
 		touch[t.UserId] = true
+	}
+	for _, a := range adjusts {
+		inCredit[a.UserId] += a.Delta
+		touch[a.UserId] = true
 	}
 	for _, r := range consumes {
 		inConsume[r.UserId] += r.Quota
@@ -350,33 +304,28 @@ func ExportFinance(c *gin.Context) {
 		inGift[g.UserId] += g.Quota
 		touch[g.UserId] = true
 	}
-	for _, a := range adjusts {
-		inCredit[a.UserId] += a.Delta
-		touch[a.UserId] = true
+	for _, r := range creditAfter {
+		afterCredit[r.UserId] += int64(float64(r.Total) * financeQuotaPerUsd)
 	}
-	ids := make([]int, 0, len(touch))
-	for id := range touch {
-		ids = append(ids, id)
+	for _, a := range auditAfter {
+		if uid, d, ok := parseAdjust(a); ok {
+			afterCredit[uid] += d
+		}
 	}
-	sort.Ints(ids)
+	for _, r := range giftAfter {
+		afterGift[r.UserId] += r.Total
+	}
+	for _, r := range redeemAfter {
+		afterGift[r.UserId] += r.Total
+	}
+	for _, r := range consumeAfter {
+		afterConsume[r.UserId] = r.Total
+	}
 
-	// ---- build workbook ----
-	f := excelize.NewFile()
-	sheetRecharge := "充值明细"
-	sheetRefund := "退款明细"
-	sheetAccount := "按账户汇总"
-	for _, sh := range []string{sheetRecharge, sheetRefund, sheetAccount} {
-		_, _ = f.NewSheet(sh)
-	}
-	_ = f.DeleteSheet("Sheet1")
-
-	// Sheet 1: recharges
-	financeTextRow(f, sheetRecharge, 1, []interface{}{"充值记录ID", "商户订单号", "微信支付交易号", "内部账户ID", "支付成功时间", "额度入账时间", "实付金额(CNY)", "币种", "到账额度($)", "支付方式", "备注"})
-	r := 2
-	var totalCents, totalAmount int64
+	// recharges sheet rows
 	for _, t := range topups {
 		paidAt := t.CompleteTime
-		cents := int64(t.Money * 100)
+		cents := int64(0)
 		wxNo := ""
 		if ordersByTrade[t.TradeNo] != nil {
 			o := ordersByTrade[t.TradeNo]
@@ -394,46 +343,139 @@ func ExportFinance(c *gin.Context) {
 		if wxNo == "" && payOK {
 			note = "待核对：支付网关侧无对应订单"
 		}
-		financeTextRow(f, sheetRecharge, r, []interface{}{t.Id, t.TradeNo, wxNo, t.UserId, financeFmt(paidAt), financeFmt(t.CompleteTime), float64(cents) / 100, "CNY", float64(t.Amount), t.PaymentMethod, note})
-		r++
-		totalCents += cents
-		totalAmount += t.Amount
+		amount := float64(t.Amount)
+		uid := t.UserId
+		id := t.Id
+		detail.Recharges = append(detail.Recharges, financeRecharge{
+			Id: &id, TradeNo: t.TradeNo, WxTradeNo: wxNo, UserId: &uid,
+			PaidAt: financeFmt(paidAt), CreditAt: financeFmt(t.CompleteTime),
+			Money: float64(cents) / 100, Currency: "CNY", Amount: &amount,
+			PaymentMethod: t.PaymentMethod, Note: note,
+		})
 	}
-	// 无法匹配的已支付订单并入本表（保留待核对标记）
 	if payOK {
+		// paid orders without a settled top_up row (kept, flagged)
+		var orphans []*financeOrderRow
 		for _, o := range ordersByTrade {
-			if o.Status != 1 || tradeSet[o.OutTradeNo] {
-				continue
+			if o.Status == 1 && !tradeSet[o.OutTradeNo] && o.PaidAt != nil && *o.PaidAt >= startSec && *o.PaidAt < endSec {
+				orphans = append(orphans, o)
 			}
-			if o.PaidAt != nil && (*o.PaidAt < startSec || *o.PaidAt >= endSec) {
-				continue
-			}
-			financeTextRow(f, sheetRecharge, r, []interface{}{nil, o.OutTradeNo, o.TradeNo, nil, financeFmt(*o.PaidAt), "", float64(*o.MoneyCents) / 100, "CNY", nil, "wxpay", "待核对：网关侧无对应充值记录（可能回调未达）"})
-			r++
+		}
+		sort.Slice(orphans, func(i, j int) bool { return *orphans[i].PaidAt < *orphans[j].PaidAt })
+		for _, o := range orphans {
+			detail.Recharges = append(detail.Recharges, financeRecharge{
+				TradeNo: o.OutTradeNo, WxTradeNo: *o.TradeNo,
+				PaidAt: financeFmt(*o.PaidAt), Money: float64(*o.MoneyCents) / 100,
+				Currency: "CNY", PaymentMethod: "wxpay",
+				Note: "待核对：网关侧无对应充值记录（可能回调未达）",
+			})
 		}
 	}
-	financeNumberStyle(f, sheetRecharge, "G", "0.00")
-	financeNumberStyle(f, sheetRecharge, "I", "0.00")
 
-	// Sheet 2: refunds (capability absent at pinned version)
-	financeTextRow(f, sheetRefund, 1, []interface{}{"退款单号", "微信退款单号", "原商户订单号", "退款成功时间", "退款金额(CNY)", "币种", "实际扣回额度($)"})
-	financeTextRow(f, sheetRefund, 2, []interface{}{"", "", "", "", "", "", ""})
-	financeTextRow(f, sheetRefund, 4, []interface{}{fmt.Sprintf("覆盖范围说明：%s 固定版本 pay-gateway@806fdf0 未实现退款能力（源码无 refund 路径），当前账期无退款数据；跨月退款与同一订单多次部分退款的列已预留，退款归入其成功发生账期。", financeAssetNo)})
-
-	// Sheet 3: per-account summary
-	financeTextRow(f, sheetAccount, 1, []interface{}{"内部账户ID", "用户名", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "赠送-调整($)", "期末额度($)"})
-	r = 2
+	// per-account summary
+	ids := make([]int, 0, len(touch))
+	for id := range touch {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
 	for _, id := range ids {
-		cur := financeUsd(curOf[id])
-		after := financeUsd(afterCredit[id] + afterGift[id] - afterConsume[id])
-		ending := cur - after
-		in := financeUsd(inCredit[id] + inGift[id] - inConsume[id])
-		opening := ending - in
-		financeTextRow(f, sheetAccount, r, []interface{}{id, nameOf[id], opening, financeUsd(inCredit[id]), 0.0, financeUsd(inConsume[id]), financeUsd(inGift[id]), ending})
+		curUsd := financeUsd(float64(curOf[id]))
+		afterUsd := financeUsd(float64(afterCredit[id] + afterGift[id] - afterConsume[id]))
+		ending := curUsd - afterUsd
+		inUsd := financeUsd(float64(inCredit[id] + inGift[id] - inConsume[id]))
+		opening := ending - inUsd
+		detail.Accounts = append(detail.Accounts, financeAccount{
+			UserId: id, Username: nameOf[id], Opening: opening,
+			Recharge: financeUsd(float64(inCredit[id])), Refund: 0,
+			Consume: financeUsd(float64(inConsume[id])), GiftAdjust: financeUsd(float64(inGift[id])),
+			Closing: ending,
+		})
+	}
+	return detail
+}
+
+func financeParseOr400(c *gin.Context) (int64, int64, string, string, bool) {
+	return financeParseRange(c)
+}
+
+// FinanceDetail serves GET /api/user/finance/detail?start=&end= (SUPER_ADMIN)
+func FinanceDetail(c *gin.Context) {
+	startSec, endSec, startS, endS, ok := financeParseRange(c)
+	if !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": financeAssemble(startSec, endSec, startS, endS)})
+}
+
+// ExportFinance serves GET /api/user/finance/export?start=&end= (SUPER_ADMIN)
+func ExportFinance(c *gin.Context) {
+	startSec, endSec, startS, endS, ok := financeParseRange(c)
+	if !ok {
+		return
+	}
+	detail := financeAssemble(startSec, endSec, startS, endS)
+
+	f := excelize.NewFile()
+	sheetRecharge := "充值明细"
+	sheetRefund := "退款明细"
+	sheetAccount := "按账户汇总"
+	for _, sh := range []string{sheetRecharge, sheetRefund, sheetAccount} {
+		_, _ = f.NewSheet(sh)
+	}
+	_ = f.DeleteSheet("Sheet1")
+
+	numberStyle := func(sheet, col, code string) {
+		style, err := f.NewStyle(&excelize.Style{CustomNumFmt: &code})
+		if err == nil {
+			_ = f.SetColStyle(sheet, col, style)
+		}
+	}
+	textRow := func(sheet string, row int, cells []interface{}) {
+		line, _ := excelize.CoordinatesToCellName(1, row)
+		_ = f.SetSheetRow(sheet, line, &cells)
+	}
+
+	textRow(sheetRecharge, 1, []interface{}{"充值记录ID", "商户订单号", "微信支付交易号", "内部账户ID", "支付成功时间", "额度入账时间", "实付金额(CNY)", "币种", "到账额度($)", "支付方式", "备注"})
+	r := 2
+	var totalCents, totalAmount float64
+	for _, t := range detail.Recharges {
+		id := interface{}(nil)
+		if t.Id != nil {
+			id = *t.Id
+		}
+		uid := interface{}(nil)
+		if t.UserId != nil {
+			uid = *t.UserId
+		}
+		amount := interface{}(nil)
+		if t.Amount != nil {
+			amount = *t.Amount
+		}
+		textRow(sheetRecharge, r, []interface{}{id, t.TradeNo, t.WxTradeNo, uid, t.PaidAt, t.CreditAt, t.Money, t.Currency, amount, t.PaymentMethod, t.Note})
+		if t.Note == "" {
+			totalCents += t.Money
+			if t.Amount != nil {
+				totalAmount += *t.Amount
+			}
+		}
+		r++
+	}
+	textRow(sheetRecharge, r+1, []interface{}{"合计", "", "", "", "", "", totalCents, "CNY", totalAmount, "", ""})
+	numberStyle(sheetRecharge, "G", "0.00")
+	numberStyle(sheetRecharge, "I", "0.00")
+
+	textRow(sheetRefund, 1, []interface{}{"退款单号", "微信退款单号", "原商户订单号", "退款成功时间", "退款金额(CNY)", "币种", "实际扣回额度($)"})
+	textRow(sheetRefund, 2, []interface{}{"", "", "", "", "", "", ""})
+	textRow(sheetRefund, 4, []interface{}{detail.RefundNote})
+
+	textRow(sheetAccount, 1, []interface{}{"内部账户ID", "用户名", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "赠送-调整($)", "期末额度($)"})
+	r = 2
+	for _, a := range detail.Accounts {
+		textRow(sheetAccount, r, []interface{}{a.UserId, a.Username, a.Opening, a.Recharge, a.Refund, a.Consume, a.GiftAdjust, a.Closing})
 		r++
 	}
 	for col, code := range map[string]string{"C": "0.0000", "D": "0.00", "F": "0.0000", "G": "0.00", "H": "0.0000"} {
-		financeNumberStyle(f, sheetAccount, col, code)
+		numberStyle(sheetAccount, col, code)
 	}
 
 	filename := fmt.Sprintf("finance_export_%s_%s-%s.xlsx", financeAssetNo, strings.ReplaceAll(startS, "-", ""), strings.ReplaceAll(endS, "-", ""))
