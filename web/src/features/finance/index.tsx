@@ -59,6 +59,8 @@ interface AccountRow {
   refund: number
   consume: number
   invite: number
+  aff_pending: number
+  invitee_grant: number
   redeem: number
   checkin: number
   adjust: number
@@ -268,6 +270,8 @@ export function FinanceDetail() {
                           <TableHead>{t('退款扣回($)')}</TableHead>
                           <TableHead>{t('消费($)')}</TableHead>
                           <TableHead>{t('邀请所得($)')}</TableHead>
+                          <TableHead>{t('邀请佣金未提现($)')}</TableHead>
+                          <TableHead>{t('被邀请奖励($)')}</TableHead>
                           <TableHead>{t('兑换码($)')}</TableHead>
                           <TableHead>{t('签到($)')}</TableHead>
                           <TableHead>{t('调整($)')}</TableHead>
@@ -283,6 +287,8 @@ export function FinanceDetail() {
                             <TableCell>{money(a.refund)}</TableCell>
                             <TableCell>{money(a.consume, 4)}</TableCell>
                             <TableCell>{money(a.invite)}</TableCell>
+                            <TableCell>{money(a.aff_pending)}</TableCell>
+                            <TableCell>{money(a.invitee_grant)}</TableCell>
                             <TableCell>{money(a.redeem)}</TableCell>
                             <TableCell>{money(a.checkin, 4)}</TableCell>
                             <TableCell>{money(a.adjust, 4)}</TableCell>

@@ -72,6 +72,8 @@ type financeAccount struct {
 	Refund   float64 `json:"refund"`
 	Consume  float64 `json:"consume"`
 	Invite   float64 `json:"invite"`
+	AffPend  float64 `json:"aff_pending"`
+	Invitee  float64 `json:"invitee_grant"`
 	Redeem   float64 `json:"redeem"`
 	Checkin  float64 `json:"checkin"`
 	Adjust   float64 `json:"adjust"`
@@ -247,14 +249,17 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 		Id       int    `json:"id"`
 		Username string `json:"username"`
 		Quota    int64  `json:"quota"`
+		AffQuota int64  `json:"aff_quota"`
 	}
 	var users []balRow
-	_ = model.DB.Raw(`SELECT id, username, quota FROM users`).Scan(&users)
+	_ = model.DB.Raw(`SELECT id, username, quota, aff_quota FROM users`).Scan(&users)
 	nameOf := map[int]string{}
 	curOf := map[int]int64{}
+	affPend := map[int]int64{}
 	for _, u := range users {
 		nameOf[u.Id] = u.Username
 		curOf[u.Id] = u.Quota
+		affPend[u.Id] = u.AffQuota
 	}
 	nameOfDeleted := func(id int) (string, bool) {
 		for _, u := range users {
@@ -323,6 +328,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 	var invitees []inviteeRow
 	_ = model.DB.Raw(`SELECT id, inviter_id, created_at FROM users WHERE inviter_id > 0 AND deleted_at IS NULL`).Scan(&invitees)
 	inviteIncome := map[int]int64{}
+	inviteeGrant := map[int]int64{}
 	createdInPeriod := map[int]bool{}
 	afterInvite := map[int]int64{}
 	for _, iv := range invitees {
@@ -330,6 +336,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 		if iv.CreatedAt >= startSec && iv.CreatedAt < endSec {
 			inviteIncome[iv.InviterId] += rate
 			touch[iv.InviterId] = true
+			inviteeGrant[iv.Id] = rate
 			createdInPeriod[iv.Id] = true
 		} else if iv.CreatedAt >= endSec {
 			afterInvite[iv.InviterId] += rate
@@ -437,14 +444,15 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 		inviteUsd := financeUsd(float64(inviteIncome[id]))
 		redeemUsd := financeUsd(float64(inRedeem[id]))
 		checkinUsd := financeUsd(float64(inCheckin[id]))
+		inviteeUsd := financeUsd(float64(inviteeGrant[id]))
 		consumeUsd := financeUsd(float64(inConsume[id]))
 		adjustUsd := financeUsd(float64(inAdjust[id]))
 		opening := financeUsd(float64(0))
 		if createdInPeriod[id] {
-			// 账期内注册：期初=0，注册赠送与未捕获残差并入调整
-			adjustUsd = ending - rechargeUsd - inviteUsd - redeemUsd - checkinUsd + consumeUsd
+			// 账期内注册：期初=0；被邀请奖励独立列；未捕获残差并入调整
+			adjustUsd = ending - rechargeUsd - inviteUsd - inviteeUsd - redeemUsd - checkinUsd + consumeUsd
 		} else {
-			inUsd := financeUsd(float64(inCredit[id] + inviteIncome[id] + inRedeem[id] + inCheckin[id] + inAdjust[id] - inConsume[id]))
+			inUsd := financeUsd(float64(inCredit[id] + inviteIncome[id] + inRedeem[id] + inCheckin[id] + inAdjust[id] - inConsume[id] - inviteeGrant[id]))
 			opening = ending - inUsd
 		}
 		uname, deleted := nameOfDeleted(id)
@@ -454,7 +462,8 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 		detail.Accounts = append(detail.Accounts, financeAccount{
 			UserId: id, Username: uname, Opening: opening,
 			Recharge: rechargeUsd, Refund: 0,
-			Consume: consumeUsd, Invite: inviteUsd, Redeem: redeemUsd,
+			Consume: consumeUsd, Invite: inviteUsd, AffPend: financeUsd(float64(affPend[id])),
+			Invitee: inviteeUsd, Redeem: redeemUsd,
 			Checkin: checkinUsd, Adjust: adjustUsd, Closing: ending,
 		})
 	}
@@ -552,15 +561,15 @@ func ExportFinance(c *gin.Context) {
 	}
 
 	if want(sheetAccount) {
-		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "邀请所得($)", "兑换码($)", "签到($)", "调整($)", "期末额度($)"})
+		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "邀请所得($)", "邀请佣金未提现($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "期末额度($)"})
 	}
 	r = 2
 	for _, a := range detail.Accounts {
-			textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Refund, a.Consume, a.Invite, a.Redeem, a.Checkin, a.Adjust, a.Closing})
+			textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Refund, a.Consume, a.Invite, a.AffPend, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Closing})
 		r++
 	}
 	if want(sheetAccount) {
-		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "E": "0.0000", "F": "0.00", "G": "0.00", "H": "0.00", "I": "0.00", "J": "0.0000"} {
+		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "E": "0.0000", "F": "0.00", "G": "0.00", "H": "0.00", "I": "0.00", "J": "0.00", "K": "0.00", "L": "0.00", "M": "0.0000"} {
 			numberStyle(sheetAccount, col, code)
 		}
 	}
