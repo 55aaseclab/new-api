@@ -7782,5 +7782,10 @@
     "Zhipu V4": "智谱 V4",
     "Zoom": "缩放",
     "Works with Codex, OpenCode and WorkBuddy. Full setup guides in the docs.": "支持 Codex / OpenCode / WorkBuddy，完整配置教程见文档。"
-  }
+  },
+  "Finance Export": "财务明细导出",
+  "Start date": "开始日期",
+  "End date": "结束日期",
+  "Export Excel": "导出 Excel",
+  "Exporting…": "导出中…"
 }

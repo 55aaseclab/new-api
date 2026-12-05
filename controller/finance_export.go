@@ -272,7 +272,6 @@ func ExportFinance(c *gin.Context) {
 		Content string `json:"content"`
 	}
 	_ = model.DB.Raw(`SELECT user_id AS u, 0 AS v, other, content FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? ORDER BY created_at, id`, endSec).Scan(&adjustAfter)
-	afterAdjust := map[int]int64{}
 	for _, a := range adjustAfter {
 		var o struct {
 			Op struct {
@@ -288,12 +287,12 @@ func ExportFinance(c *gin.Context) {
 			if uid == 0 {
 				uid = a.UserId
 			}
-			afterAdjust[uid] += o.Op.Params.To - o.Op.Params.From
+			afterCredit[uid] += o.Op.Params.To - o.Op.Params.From
 		} else if strings.Contains(a.Content, "Increased") {
 			re := regexp.MustCompile(`-?\d+`)
 			if nums := re.FindAllString(a.Content, -1); len(nums) > 0 {
 				if v, e := strconv.ParseInt(nums[len(nums)-1], 10, 64); e == nil {
-					afterAdjust[a.UserId] += v
+					afterCredit[a.UserId] += v
 				}
 			}
 		}
@@ -332,9 +331,7 @@ func ExportFinance(c *gin.Context) {
 	// aggregate per user
 	inCredit := map[int]int64{}
 	inConsume := map[int]int64{}
-	inCheckin := map[int]int64{}
-	inRedeem := map[int]int64{}
-	inAdjust := map[int]int64{}
+	inGift := map[int]int64{}
 	touch := map[int]bool{}
 	for _, t := range topups {
 		inCredit[t.UserId] += t.Amount
@@ -345,15 +342,15 @@ func ExportFinance(c *gin.Context) {
 		touch[r.UserId] = true
 	}
 	for _, g := range checkins {
-		inCheckin[g.UserId] += g.Quota
+		inGift[g.UserId] += g.Quota
 		touch[g.UserId] = true
 	}
 	for _, g := range redeems {
-		inRedeem[g.UserId] += g.Quota
+		inGift[g.UserId] += g.Quota
 		touch[g.UserId] = true
 	}
 	for _, a := range adjusts {
-		inAdjust[a.UserId] += a.Delta
+		inCredit[a.UserId] += a.Delta
 		touch[a.UserId] = true
 	}
 	ids := make([]int, 0, len(touch))
@@ -366,11 +363,8 @@ func ExportFinance(c *gin.Context) {
 	f := excelize.NewFile()
 	sheetRecharge := "充值明细"
 	sheetRefund := "退款明细"
-	sheetConsume := "消费明细"
 	sheetAccount := "按账户汇总"
-	sheetCurrency := "按币种汇总"
-	sheetReview := "待核对"
-	for _, sh := range []string{sheetRecharge, sheetRefund, sheetConsume, sheetAccount, sheetCurrency, sheetReview} {
+	for _, sh := range []string{sheetRecharge, sheetRefund, sheetAccount} {
 		_, _ = f.NewSheet(sh)
 	}
 	_ = f.DeleteSheet("Sheet1")
@@ -404,7 +398,19 @@ func ExportFinance(c *gin.Context) {
 		totalCents += cents
 		totalAmount += t.Amount
 	}
-	financeTextRow(f, sheetRecharge, r+1, []interface{}{"合计", "", "", "", "", "", float64(totalCents) / 100, "CNY", float64(totalAmount), "", "每笔仅归集一次（trade_no 唯一，重复回调天然合并）"})
+	// 无法匹配的已支付订单并入本表（保留待核对标记）
+	if payOK {
+		for _, o := range ordersByTrade {
+			if o.Status != 1 || tradeSet[o.OutTradeNo] {
+				continue
+			}
+			if o.PaidAt != nil && (*o.PaidAt < startSec || *o.PaidAt >= endSec) {
+				continue
+			}
+			financeTextRow(f, sheetRecharge, r, []interface{}{nil, o.OutTradeNo, o.TradeNo, nil, financeFmt(*o.PaidAt), "", float64(*o.MoneyCents) / 100, "CNY", nil, "wxpay", "待核对：网关侧无对应充值记录（可能回调未达）"})
+			r++
+		}
+	}
 	financeNumberStyle(f, sheetRecharge, "G", "0.00")
 	financeNumberStyle(f, sheetRecharge, "I", "0.00")
 
@@ -413,81 +419,20 @@ func ExportFinance(c *gin.Context) {
 	financeTextRow(f, sheetRefund, 2, []interface{}{"", "", "", "", "", "", ""})
 	financeTextRow(f, sheetRefund, 4, []interface{}{fmt.Sprintf("覆盖范围说明：%s 固定版本 pay-gateway@806fdf0 未实现退款能力（源码无 refund 路径），当前账期无退款数据；跨月退款与同一订单多次部分退款的列已预留，退款归入其成功发生账期。", financeAssetNo)})
 
-	// Sheet 3: consumption
-	financeTextRow(f, sheetConsume, 1, []interface{}{"扣费记录ID", "内部账户ID", "扣费时间", "扣减额度($)", "模型"})
-	r = 2
-	for _, l := range consumes {
-		financeTextRow(f, sheetConsume, r, []interface{}{l.Id, l.UserId, financeFmt(l.CreatedAt), financeUsd(l.Quota), l.ModelName})
-		r++
-	}
-	financeNumberStyle(f, sheetConsume, "D", "0.0000")
-
-	// Sheet 4: per-account summary
-	financeTextRow(f, sheetAccount, 1, []interface{}{"内部账户ID", "用户名", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "赠送-签到($)", "赠送-兑换码($)", "调整($)", "期末额度($)", "备注"})
+	// Sheet 3: per-account summary
+	financeTextRow(f, sheetAccount, 1, []interface{}{"内部账户ID", "用户名", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "赠送-调整($)", "期末额度($)"})
 	r = 2
 	for _, id := range ids {
 		cur := financeUsd(curOf[id])
-		after := financeUsd(afterCredit[id] + afterGift[id] + afterAdjust[id] - afterConsume[id])
+		after := financeUsd(afterCredit[id] + afterGift[id] - afterConsume[id])
 		ending := cur - after
-		in := financeUsd(inCredit[id] + inCheckin[id] + inRedeem[id] + inAdjust[id] - inConsume[id])
+		in := financeUsd(inCredit[id] + inGift[id] - inConsume[id])
 		opening := ending - in
-		note := ""
-		financeTextRow(f, sheetAccount, r, []interface{}{id, nameOf[id], opening, financeUsd(inCredit[id]), 0.0, financeUsd(inConsume[id]), financeUsd(inCheckin[id]), financeUsd(inRedeem[id]), financeUsd(inAdjust[id]), ending, note})
+		financeTextRow(f, sheetAccount, r, []interface{}{id, nameOf[id], opening, financeUsd(inCredit[id]), 0.0, financeUsd(inConsume[id]), financeUsd(inGift[id]), ending})
 		r++
 	}
-	for col, code := range map[string]string{"C": "0.0000", "D": "0.00", "F": "0.0000", "G": "0.0000", "H": "0.00", "I": "0.00", "J": "0.0000", "K": "0.0000"} {
+	for col, code := range map[string]string{"C": "0.0000", "D": "0.00", "F": "0.0000", "G": "0.00", "H": "0.0000"} {
 		financeNumberStyle(f, sheetAccount, col, code)
-	}
-	financeTextRow(f, sheetAccount, r+1, []interface{}{"", "", "", "", "", "", "", "", "", "", "口径：期初/期末由当前余额与期间后变动重建；充值入账=支付成功且入账在本账期；管理员加额度与兑换码/签到计入赠送与调整；未捕获的直改额度会造成残差"})
-
-	// Sheet 5: currency summary (amounts and quota in separate fields)
-	var refundCents int64 // refunds not supported at pinned version
-	financeTextRow(f, sheetCurrency, 1, []interface{}{"币种", "充值实收(CNY)", "退款(CNY)", "净收款(CNY)", "到账额度($)"})
-	financeTextRow(f, sheetCurrency, 2, []interface{}{"CNY", float64(totalCents) / 100, float64(refundCents) / 100, float64(totalCents-refundCents) / 100, float64(totalAmount)})
-	financeTextRow(f, sheetCurrency, 4, []interface{}{"口径：实收金额（微信账单口径）与网关额度为独立字段；金额来自 pay-gateway money_cents（分）原币种精确导出"})
-	financeNumberStyle(f, sheetCurrency, "B", "0.00")
-	financeNumberStyle(f, sheetCurrency, "C", "0.00")
-	financeNumberStyle(f, sheetCurrency, "D", "0.00")
-	financeNumberStyle(f, sheetCurrency, "E", "0.00")
-
-	// Sheet 6: pending review
-	financeTextRow(f, sheetReview, 1, []interface{}{"来源", "订单号", "状态", "金额(CNY)", "创建/支付时间", "说明"})
-	r = 2
-	reviewCount := 0
-	if payOK {
-		// paid orders without a settled top_up row
-		for _, o := range ordersByTrade {
-			if o.Status == 1 && !tradeSet[o.OutTradeNo] {
-				inRange := (o.PaidAt != nil && *o.PaidAt >= startSec && *o.PaidAt < endSec) || (o.PaidAt == nil && o.CreatedAt >= startSec && o.CreatedAt < endSec)
-				if !inRange {
-					continue
-				}
-				financeTextRow(f, sheetReview, r, []interface{}{"pay-gateway", o.OutTradeNo, "已支付", float64(*o.MoneyCents) / 100, financeFmt(o.CreatedAt), "待核对：网关侧无对应充值记录（可能回调未达）"})
-				r++
-				reviewCount++
-			}
-		}
-		// unpaid/failed orders inside the range (not on WeChat bill, listed for completeness)
-		for _, o := range ordersByTrade {
-			if o.Status != 1 && o.CreatedAt >= startSec && o.CreatedAt < endSec {
-				financeTextRow(f, sheetReview, r, []interface{}{"pay-gateway", o.OutTradeNo, map[int]string{0: "未支付", 2: "已关闭"}[o.Status], float64(*o.MoneyCents) / 100, financeFmt(o.CreatedAt), "未支付订单，不会出现在微信账单"})
-				r++
-				reviewCount++
-			}
-		}
-	}
-	for _, t := range topups {
-		if payOK && ordersByTrade[t.TradeNo] == nil {
-			financeTextRow(f, sheetReview, r, []interface{}{"new-api", t.TradeNo, "success", t.Money, financeFmt(t.CompleteTime), "待核对：支付网关侧无对应订单"})
-			r++
-			reviewCount++
-		}
-	}
-	if !payOK {
-		financeTextRow(f, sheetReview, r, []interface{}{"系统", "", "", nil, "", fmt.Sprintf("支付网关库不可达（%s 未挂载），微信交易号/实付分与待核对清单缺失，仅按 new-api 侧导出", financePayDBPath)})
-	}
-	if reviewCount == 0 && payOK {
-		financeTextRow(f, sheetReview, 2, []interface{}{"", "", "", nil, "", "本账期无待核对项"})
 	}
 
 	filename := fmt.Sprintf("finance_export_%s_%s-%s.xlsx", financeAssetNo, strings.ReplaceAll(startS, "-", ""), strings.ReplaceAll(endS, "-", ""))
