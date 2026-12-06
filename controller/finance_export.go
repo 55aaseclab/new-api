@@ -30,7 +30,6 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/setting/console_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/xuri/excelize/v2"
@@ -530,10 +529,20 @@ func financeParseOr400(c *gin.Context) (int64, int64, string, string, bool) {
 
 // financeScope 返回数据可见域：管理员(≥10)=0(全部)，普通用户=自己；未开启时 403
 func financeScope(c *gin.Context) (int, bool) {
-	cs := console_setting.GetConsoleSetting()
-	if !cs.FinanceEnabled {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "财务明细功能未开启"})
-		return 0, false
+	// 侧边栏模块管理 → personal.finance 开关
+	var cfg string
+	model.DB.Raw(`SELECT value FROM options WHERE key = 'SidebarModulesAdmin'`).Scan(&cfg)
+	if cfg != "" {
+		var m map[string]struct {
+			Enabled bool `json:"enabled"`
+			Finance bool `json:"finance"`
+		}
+		if err := json.Unmarshal([]byte(cfg), &m); err == nil {
+			if p, ok := m["personal"]; ok && !p.Finance {
+				c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "财务明细功能未开启"})
+				return 0, false
+			}
+		}
 	}
 	if c.GetInt("role") >= 10 {
 		return 0, true
