@@ -257,6 +257,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 	nameOf := map[int]string{}
 	curOf := map[int]int64{}
 	affPend := map[int]int64{}
+	createdInPeriod := map[int]bool{}
 	for _, u := range users {
 		nameOf[u.Id] = u.Username
 		curOf[u.Id] = u.Quota
@@ -334,7 +335,6 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 	_ = model.DB.Raw(`SELECT id, inviter_id, created_at FROM users WHERE inviter_id > 0 AND deleted_at IS NULL`).Scan(&invitees)
 	inviteIncome := map[int]int64{}
 	inviteeGrant := map[int]int64{}
-	createdInPeriod := map[int]bool{}
 	afterInvite := map[int]int64{}
 	for _, iv := range invitees {
 		rate := inviteRateAt(iv.CreatedAt)
