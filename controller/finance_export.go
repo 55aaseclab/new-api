@@ -554,14 +554,14 @@ func ExportFinance(c *gin.Context) {
 		r++
 	}
 	if want(sheetRecharge) {
-		textRow(sheetRecharge, r+1, []interface{}{"合计", "", "", "", "", "", totalCents, "CNY", totalAmount, "", ""})
+		textRow(sheetRecharge, r, []interface{}{"合计", "", "", "", "", "", totalCents, "CNY", totalAmount, "", ""})
 		numberStyle(sheetRecharge, "G", "0.00")
 		numberStyle(sheetRecharge, "I", "0.00")
 	}
 
 	if want(sheetRefund) {
 		textRow(sheetRefund, 1, []interface{}{"退款单号", "微信退款单号", "原商户订单号", "退款成功时间", "退款金额(CNY)", "币种", "实际扣回额度($)"})
-		textRow(sheetRefund, 2, []interface{}{"", "", "", "", "", "", ""})
+		textRow(sheetRefund, 2, []interface{}{"合计", "", "", "", 0.0, "CNY", 0.0})
 	}
 
 	if want(sheetAccount) {
@@ -573,6 +573,20 @@ func ExportFinance(c *gin.Context) {
 		r++
 	}
 	if want(sheetAccount) {
+		sumOpening, sumRecharge, sumConsume, sumInvite, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+		for _, a := range detail.Accounts {
+			sumOpening += a.Opening
+			sumRecharge += a.Recharge
+			sumConsume += a.Consume
+			sumInvite += a.Invite
+			sumAffPend += a.AffPend
+			sumInvitee += a.Invitee
+			sumRedeem += a.Redeem
+			sumCheckin += a.Checkin
+			sumAdjust += a.Adjust
+			sumClosing += a.Closing
+		}
+		textRow(sheetAccount, r, []interface{}{"合计", "", sumOpening, sumRecharge, 0.0, sumConsume, sumInvite, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing})
 		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "E": "0.0000", "F": "0.00", "G": "0.00", "H": "0.00", "I": "0.00", "J": "0.00", "K": "0.00", "L": "0.00", "M": "0.0000"} {
 			numberStyle(sheetAccount, col, code)
 		}
