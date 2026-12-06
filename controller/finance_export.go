@@ -586,7 +586,7 @@ func ExportFinance(c *gin.Context) {
 			sumAdjust += a.Adjust
 			sumClosing += a.Closing
 		}
-		textRow(sheetAccount, r, []interface{}{"合计", "", sumOpening, sumRecharge, 0.0, sumConsume, sumInvite, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing})
+		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, 0.0, sumConsume, sumInvite, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing})
 		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "E": "0.0000", "F": "0.00", "G": "0.00", "H": "0.00", "I": "0.00", "J": "0.00", "K": "0.00", "L": "0.00", "M": "0.0000"} {
 			numberStyle(sheetAccount, col, code)
 		}
