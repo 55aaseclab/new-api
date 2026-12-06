@@ -193,6 +193,7 @@ export function FinanceDetail() {
     .filter((r) => !r.note)
     .reduce((s, r) => s + (r.amount ?? 0), 0)
   const totalClosing = (detail?.accounts ?? []).reduce((s, a) => s + a.closing, 0)
+  const totalConsume = (detail?.accounts ?? []).reduce((s, a) => s + a.consume, 0)
 
   return (
     <SectionPageLayout fixedContent>
@@ -206,11 +207,18 @@ export function FinanceDetail() {
               accent='bg-emerald-500/70'
             />
           ) : (
-            <StatBadge
-              label={t('总期末额度($)')}
-              value={totalClosing.toFixed(4)}
-              accent='bg-sky-500/70'
-            />
+            <>
+              <StatBadge
+                label={t('总消费额度($)')}
+                value={totalConsume.toFixed(4)}
+                accent='bg-rose-500/70'
+              />
+              <StatBadge
+                label={t('总期末额度($)')}
+                value={totalClosing.toFixed(4)}
+                accent='bg-sky-500/70'
+              />
+            </>
           )}
           <CompactDateTimeRangePicker
             start={start}
