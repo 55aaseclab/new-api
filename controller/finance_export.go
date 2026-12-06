@@ -30,7 +30,8 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/setting/console_setting"	"github.com/gin-gonic/gin"
+	"github.com/QuantumNous/new-api/setting/console_setting"
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
