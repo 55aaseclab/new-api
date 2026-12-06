@@ -263,9 +263,9 @@ export function FinanceDetail() {
           </Tabs>
           <div className='min-h-0 flex-1'>
             {tab === 'recharges' ? (
-              <RechargesTable detail={detail} busy={busy} />
+              <RechargesTable detail={detail} busy={searchBusy} />
             ) : (
-              <AccountsTable detail={detail} busy={busy} />
+              <AccountsTable detail={detail} busy={searchBusy} />
             )}
           </div>
         </div>
