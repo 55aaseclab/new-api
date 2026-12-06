@@ -246,13 +246,14 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 
 	// balances: current + mutations after endSec (quota units)
 	type balRow struct {
-		Id       int    `json:"id"`
-		Username string `json:"username"`
-		Quota    int64  `json:"quota"`
-		AffQuota int64  `json:"aff_quota"`
+		Id        int    `json:"id"`
+		Username  string `json:"username"`
+		Quota     int64  `json:"quota"`
+		AffQuota  int64  `json:"aff_quota"`
+		CreatedAt int64  `json:"created_at"`
 	}
 	var users []balRow
-	_ = model.DB.Raw(`SELECT id, username, quota, aff_quota FROM users`).Scan(&users)
+	_ = model.DB.Raw(`SELECT id, username, quota, aff_quota, created_at FROM users`).Scan(&users)
 	nameOf := map[int]string{}
 	curOf := map[int]int64{}
 	affPend := map[int]int64{}
@@ -260,6 +261,10 @@ func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail
 		nameOf[u.Id] = u.Username
 		curOf[u.Id] = u.Quota
 		affPend[u.Id] = u.AffQuota
+		if u.CreatedAt >= startSec && u.CreatedAt < endSec {
+			// 账期内创建的账户（含管理员直接创建、被邀请注册）：期初=0
+			createdInPeriod[u.Id] = true
+		}
 	}
 	nameOfDeleted := func(id int) (string, bool) {
 		for _, u := range users {
