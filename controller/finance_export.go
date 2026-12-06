@@ -164,7 +164,7 @@ func financeOpenPayDB() (*gorm.DB, bool) {
 }
 
 func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail {
-	detail := &financeDetail{Start: startS, End: endS, RefundNote: "覆盖范围说明：AS-00000062 固定版本 pay-gateway@806fdf0 未实现退款能力（源码无 refund 路径），当前账期无退款数据；跨月退款与同一订单多次部分退款的列已预留，退款归入其成功发生账期。"}
+	detail := &financeDetail{Start: startS, End: endS}
 	payDB, payOK := financeOpenPayDB()
 	detail.PayOK = payOK
 
@@ -562,7 +562,6 @@ func ExportFinance(c *gin.Context) {
 	if want(sheetRefund) {
 		textRow(sheetRefund, 1, []interface{}{"退款单号", "微信退款单号", "原商户订单号", "退款成功时间", "退款金额(CNY)", "币种", "实际扣回额度($)"})
 		textRow(sheetRefund, 2, []interface{}{"", "", "", "", "", "", ""})
-		textRow(sheetRefund, 4, []interface{}{detail.RefundNote})
 	}
 
 	if want(sheetAccount) {
