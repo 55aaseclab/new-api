@@ -30,8 +30,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/setting/console_setting"
-	"github.com/gin-gonic/gin"
+	"github.com/QuantumNous/new-api/setting/console_setting"	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
@@ -169,21 +168,22 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 	payDB, payOK := financeOpenPayDB()
 	detail.PayOK = payOK
 	selfOnly := scopeUID > 0
-	userFilter := ""
-	args := []interface{}{startSec, endSec}
-	if selfOnly {
-		userFilter = " AND user_id = ? "
-		args = []interface{}{scopeUID, startSec, endSec}
-	}
+	keepUser := func(uid int) bool { return !selfOnly || uid == scopeUID }
 
 	// settled recharges (new-api side)
-	var topups []financeTopupRow
+	var topupsAll []financeTopupRow
 	if err := model.DB.Raw(`
 		SELECT id, user_id, trade_no, amount, complete_time, payment_method
 		FROM top_ups WHERE status = 'success'
-		  AND complete_time >= ? AND complete_time < ?`+userFilter+`
-		ORDER BY complete_time, id`, append(args, scopeUID)...).Scan(&topups).Error; err != nil {
+		  AND complete_time >= ? AND complete_time < ?
+		ORDER BY complete_time, id`, startSec, endSec).Scan(&topupsAll).Error; err != nil {
 		common.SysError("finance detail topups: " + err.Error())
+	}
+	topups := make([]financeTopupRow, 0, len(topupsAll))
+	for _, t := range topupsAll {
+		if keepUser(t.UserId) {
+			topups = append(topups, t)
+		}
 	}
 	tradeSet := map[string]bool{}
 	for _, t := range topups {
@@ -203,12 +203,30 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 	}
 
 	// consumption, gifts, admin adjustments (all quota units, target-attributed)
-	var consumes []financeConsumeRow
-	_ = model.DB.Raw(`SELECT user_id, created_at, quota FROM logs WHERE type = 2 AND created_at >= ? AND created_at < ?`, startSec, endSec).Scan(&consumes).Error
-	var checkins []financeGiftRow
-	_ = model.DB.Raw(`SELECT user_id, quota_awarded AS quota, created_at AS t FROM checkins WHERE created_at >= ? AND created_at < ?`, startSec, endSec).Scan(&checkins).Error
-	var redeems []financeGiftRow
-	_ = model.DB.Raw(`SELECT used_user_id AS user_id, quota, redeemed_time AS t FROM redemptions WHERE used_user_id > 0 AND redeemed_time >= ? AND redeemed_time < ?`, startSec, endSec).Scan(&redeems).Error
+	var consumesAll []financeConsumeRow
+	_ = model.DB.Raw(`SELECT user_id, created_at, quota FROM logs WHERE type = 2 AND created_at >= ? AND created_at < ?`, startSec, endSec).Scan(&consumesAll).Error
+	consumes := make([]financeConsumeRow, 0, len(consumesAll))
+	for _, r := range consumesAll {
+		if keepUser(r.UserId) {
+			consumes = append(consumes, r)
+		}
+	}
+	var checkinsAll []financeGiftRow
+	_ = model.DB.Raw(`SELECT user_id, quota_awarded AS quota, created_at AS t FROM checkins WHERE created_at >= ? AND created_at < ?`, startSec, endSec).Scan(&checkinsAll).Error
+	checkins := make([]financeGiftRow, 0, len(checkinsAll))
+	for _, g := range checkinsAll {
+		if keepUser(g.UserId) {
+			checkins = append(checkins, g)
+		}
+	}
+	var redeemsAll []financeGiftRow
+	_ = model.DB.Raw(`SELECT used_user_id AS user_id, quota, redeemed_time AS t FROM redemptions WHERE used_user_id > 0 AND redeemed_time >= ? AND redeemed_time < ?`, startSec, endSec).Scan(&redeemsAll).Error
+	redeems := make([]financeGiftRow, 0, len(redeemsAll))
+	for _, g := range redeemsAll {
+		if keepUser(g.UserId) {
+			redeems = append(redeems, g)
+		}
+	}
 
 	type auditRow struct {
 		Id        int64  `json:"id"`
@@ -218,8 +236,14 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		CreatedAt int64  `json:"created_at"`
 		Other     string `json:"other"`
 	}
-	var audits []auditRow
-	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? AND created_at < ? ORDER BY created_at, id`, startSec, endSec).Scan(&audits).Error
+	var auditsAll []auditRow
+	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? AND created_at < ? ORDER BY created_at, id`, startSec, endSec).Scan(&auditsAll).Error
+	audits = make([]auditRow, 0, len(auditsAll))
+	for _, a := range auditsAll {
+		if uid, _, ok := parseAdjust(a); ok && keepUser(uid) {
+			audits = append(audits, a)
+		}
+	}
 	parseAdjust := func(a auditRow) (int, int64, bool) {
 		var o struct {
 			Op struct {
@@ -345,6 +369,9 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 	inviteeGrant := map[int]int64{}
 	afterInvite := map[int]int64{}
 	for _, iv := range invitees {
+		if selfOnly && iv.InviterId != scopeUID && iv.Id != scopeUID {
+			continue
+		}
 		rate := inviteRateAt(iv.CreatedAt)
 		if iv.CreatedAt >= startSec && iv.CreatedAt < endSec {
 			inviteIncome[iv.InviterId] += rate
@@ -376,21 +403,29 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		touch[g.UserId] = true
 	}
 	for _, r := range creditAfter {
-		afterCredit[r.UserId] += int64(float64(r.Total) * financeQuotaPerUsd)
+		if keepUser(r.UserId) {
+			afterCredit[r.UserId] += int64(float64(r.Total) * financeQuotaPerUsd)
+		}
 	}
 	for _, a := range auditAfter {
-		if uid, d, ok := parseAdjust(a); ok {
+		if uid, d, ok := parseAdjust(a); ok && keepUser(uid) {
 			afterAdjust[uid] += d
 		}
 	}
 	for _, r := range giftAfter {
-		afterCheckin[r.UserId] += r.Total
+		if keepUser(r.UserId) {
+			afterCheckin[r.UserId] += r.Total
+		}
 	}
 	for _, r := range redeemAfter {
-		afterRedeem[r.UserId] += r.Total
+		if keepUser(r.UserId) {
+			afterRedeem[r.UserId] += r.Total
+		}
 	}
 	for _, r := range consumeAfter {
-		afterConsume[r.UserId] = r.Total
+		if keepUser(r.UserId) {
+			afterConsume[r.UserId] = r.Total
+		}
 	}
 
 	// recharges sheet rows
@@ -424,7 +459,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			PaymentMethod: t.PaymentMethod, Note: note,
 		})
 	}
-	if payOK {
+	if payOK && !selfOnly {
 		// paid orders without a settled top_up row (kept, flagged)
 		var orphans []*financeOrderRow
 		for _, o := range ordersByTrade {
@@ -444,6 +479,9 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 	}
 
 	// per-account summary
+	if selfOnly {
+		touch[scopeUID] = true
+	}
 	ids := make([]int, 0, len(touch))
 	for id := range touch {
 		ids = append(ids, id)
@@ -487,22 +525,43 @@ func financeParseOr400(c *gin.Context) (int64, int64, string, string, bool) {
 	return financeParseRange(c)
 }
 
-// FinanceDetail serves GET /api/user/finance/detail?start=&end= (SUPER_ADMIN)
-func FinanceDetail(c *gin.Context) {
-	startSec, endSec, startS, endS, ok := financeParseRange(c)
-	if !ok {
-		return
+// financeScope 返回数据可见域：管理员(≥10)=0(全部)，普通用户=自己；未开启时 403
+func financeScope(c *gin.Context) (int, bool) {
+	cs := console_setting.GetConsoleSetting()
+	if !cs.FinanceEnabled {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "财务明细功能未开启"})
+		return 0, false
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": financeAssemble(startSec, endSec, startS, endS)})
+	if c.GetInt("role") >= 10 {
+		return 0, true
+	}
+	return c.GetInt("id"), true
 }
 
-// ExportFinance serves GET /api/user/finance/export?start=&end= (SUPER_ADMIN)
-func ExportFinance(c *gin.Context) {
+// FinanceDetail serves GET /api/user/finance/detail?start=&end=
+func FinanceDetail(c *gin.Context) {
+	scopeUID, ok := financeScope(c)
+	if !ok {
+		return
+	}
 	startSec, endSec, startS, endS, ok := financeParseRange(c)
 	if !ok {
 		return
 	}
-	detail := financeAssemble(startSec, endSec, startS, endS)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": financeAssemble(startSec, endSec, startS, endS, scopeUID)})
+}
+
+// ExportFinance serves GET /api/user/finance/export?start=&end=
+func ExportFinance(c *gin.Context) {
+	scopeUID, ok := financeScope(c)
+	if !ok {
+		return
+	}
+	startSec, endSec, startS, endS, ok := financeParseRange(c)
+	if !ok {
+		return
+	}
+	detail := financeAssemble(startSec, endSec, startS, endS, scopeUID)
 
 	f := excelize.NewFile()
 	sheetRecharge := "充值明细"
