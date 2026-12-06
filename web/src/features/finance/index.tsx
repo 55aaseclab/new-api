@@ -130,7 +130,8 @@ export function FinanceDetail() {
   const [start, setStart] = useState<Date | undefined>(init.start)
   const [end, setEnd] = useState<Date | undefined>(init.end)
   const [tab, setTab] = useState('recharges')
-  const [busy, setBusy] = useState(false)
+  const [searchBusy, setSearchBusy] = useState(false)
+  const [exportBusy, setExportBusy] = useState(false)
   const [detail, setDetail] = useState<FinanceDetailData | null>(null)
 
   const load = useCallback(
@@ -139,7 +140,7 @@ export function FinanceDetail() {
         toast.error(t('请选择正确的日期范围（起始 ≤ 结束）'))
         return
       }
-      setBusy(true)
+      setSearchBusy(true)
       try {
         const resp = await api.get('/api/user/finance/detail', {
           params: { start: s, end: e },
@@ -154,7 +155,7 @@ export function FinanceDetail() {
       } catch {
         toast.error(t('加载失败：无权访问或服务端错误'))
       } finally {
-        setBusy(false)
+        setSearchBusy(false)
       }
     },
     [t]
@@ -166,7 +167,7 @@ export function FinanceDetail() {
   }, [])
 
   const exportExcel = async (currentTab: string) => {
-    setBusy(true)
+    setSearchBusy(true)
     try {
       const resp = await api.get('/api/user/finance/export', {
         params: { start: day(start), end: day(end), sheet: currentTab },
@@ -185,7 +186,7 @@ export function FinanceDetail() {
     } catch {
       toast.error(t('导出失败：无权访问或服务端错误'))
     } finally {
-      setBusy(false)
+      setExportBusy(false)
     }
   }
 
