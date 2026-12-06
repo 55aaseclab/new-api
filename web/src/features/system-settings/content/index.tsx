@@ -32,7 +32,6 @@ const defaultContentSettings: ContentSettings = {
   'console_setting.api_info_enabled': true,
   'console_setting.announcements_enabled': true,
   'console_setting.faq_enabled': true,
-  'console_setting.finance_enabled': true,
   'console_setting.uptime_kuma_enabled': false,
   DataExportEnabled: false,
   DataExportDefaultTime: 'hour',
