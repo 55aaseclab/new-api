@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/table'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import dayjs from '@/lib/dayjs'
+import { cn } from '@/lib/utils'
 import { api } from '@/lib/http-client'
 import { toast } from 'sonner'
 
@@ -80,6 +81,16 @@ function defaultRange(): { start: Date; end: Date } {
   // 账期口径：每月 1 日 ~ 月末
   const now = dayjs()
   return { start: now.startOf('month').toDate(), end: now.endOf('month').toDate() }
+}
+
+function StatBadge(props: { label: string; value: string; accent: string }) {
+  return (
+    <span className='border-border/60 bg-muted/25 inline-flex h-7 items-center gap-2 rounded-md border px-2.5 text-xs shadow-xs'>
+      <span className={cn('h-3.5 w-0.5 rounded-full', props.accent)} />
+      <span className='text-muted-foreground'>{props.label}</span>
+      <span className='text-foreground/85 font-mono font-semibold tabular-nums'>{props.value}</span>
+    </span>
+  )
 }
 
 const money = (v: number | null | undefined, dp = 2) =>
@@ -163,7 +174,7 @@ export function FinanceDetail() {
       <SectionPageLayout.Content>
         <div className='flex h-full min-h-0 flex-col gap-4'>
           <Card>
-            <CardContent className='flex flex-col gap-3 p-4'>
+            <CardContent className='flex flex-col gap-3 px-4 py-3'>
               <CompactDateTimeRangePicker
                 start={start}
                 end={end}
@@ -175,17 +186,11 @@ export function FinanceDetail() {
                 className='sm:w-72'
               />
               <div className='flex flex-wrap items-end justify-between gap-3'>
-                <div className='text-muted-foreground flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm'>
+                <div className='flex flex-wrap items-center gap-2'>
                   {tab === 'recharges' ? (
-                    <span>
-                      {t('总到账额度($)')}：
-                      <span className='text-foreground font-medium tabular-nums'>{totalAmount.toFixed(2)}</span>
-                    </span>
+                    <StatBadge label={t('总到账额度($)')} value={totalAmount.toFixed(2)} accent='bg-emerald-500/70' />
                   ) : (
-                    <span>
-                      {t('总期末额度($)')}：
-                      <span className='text-foreground font-medium tabular-nums'>{totalClosing.toFixed(4)}</span>
-                    </span>
+                    <StatBadge label={t('总期末额度($)')} value={totalClosing.toFixed(4)} accent='bg-sky-500/70' />
                   )}
                 </div>
                 <div className='flex items-center gap-2'>
