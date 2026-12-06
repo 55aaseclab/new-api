@@ -371,6 +371,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 	inviteeGrant := map[int]int64{}
 	afterInvite := map[int]int64{}
 	for _, iv := range invitees {
+		rate := inviteRateAt(iv.CreatedAt)
 		if selfOnly {
 			// self 模式：只处理自己作为邀请人（邀请所得）或被邀请人（被邀奖励）的记录
 			if iv.InviterId == scopeUID && iv.CreatedAt >= startSec && iv.CreatedAt < endSec {
@@ -386,7 +387,6 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			touch[scopeUID] = true
 			continue
 		}
-		rate := inviteRateAt(iv.CreatedAt)
 		if iv.CreatedAt >= startSec && iv.CreatedAt < endSec {
 			inviteIncome[iv.InviterId] += rate
 			touch[iv.InviterId] = true
