@@ -41,7 +41,9 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import type { SidebarBadges, SidebarData } from '@/components/layout/types'
+import { useStatus } from '@/hooks/use-status'
+
+import type { NavItem, SidebarBadges, SidebarData } from '@/components/layout/types'
 import { ROLE } from '@/lib/roles'
 
 /**
@@ -52,6 +54,34 @@ import { ROLE } from '@/lib/roles'
  */
 export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const { t } = useTranslation()
+  const { status } = useStatus()
+  const financeEnabled = status?.finance_enabled !== false
+  const personalItems: NavItem[] = [
+    ...(financeEnabled
+      ? [
+          {
+            title: t('Finance Detail'),
+            url: '/finance',
+            icon: FileSpreadsheet,
+          },
+        ]
+      : []),
+    {
+      title: t('Wallet'),
+      url: '/wallet',
+      icon: Wallet,
+    },
+    {
+      title: t('Profile'),
+      url: '/profile',
+      icon: User,
+    },
+    {
+      title: t('Security & Access'),
+      url: '/security',
+      icon: ShieldCheck,
+    },
+  ]
 
   return {
     navGroups: [
@@ -112,34 +142,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
       {
         id: 'personal',
         title: t('Personal'),
-        items: [
-          {
-            title: t('Wallet'),
-            url: '/wallet',
-            icon: Wallet,
-          },
-          {
-            title: t('Profile'),
-            url: '/profile',
-            icon: User,
-          },
-          {
-            title: t('Security & Access'),
-            url: '/security',
-            icon: ShieldCheck,
-          },
-        ],
+        items: personalItems,
       },
       {
         id: 'admin',
         title: t('Admin'),
         items: [
-          {
-            title: t('Finance Detail'),
-            url: '/finance',
-            icon: FileSpreadsheet,
-            requiredRole: ROLE.SUPER_ADMIN,
-          },
           {
             title: t('Channels'),
             url: '/channels',

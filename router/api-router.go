@@ -90,6 +90,9 @@ func SetApiRouter(router *gin.Engine) {
 			userRoute.GET("/epay/notify", controller.EpayNotify)
 			userRoute.GET("/groups", controller.GetUserGroups)
 
+			userRoute.GET("/finance/detail", middleware.UserAuth(), middleware.DisableCache(), controller.FinanceDetail)
+			userRoute.GET("/finance/export", middleware.UserAuth(), middleware.DisableCache(), controller.ExportFinance)
+
 			selfRoute := userRoute.Group("/")
 			selfRoute.Use(middleware.DisableCache(), middleware.UserAuth())
 			{
@@ -163,8 +166,6 @@ func SetApiRouter(router *gin.Engine) {
 				adminRoute.GET("/:id", controller.GetUser)
 				adminRoute.POST("/", controller.CreateUser)
 				adminRoute.POST("/manage", controller.ManageUser)
-				adminRoute.GET("/finance/export", controller.ExportFinance)
-				adminRoute.GET("/finance/detail", controller.FinanceDetail)
 				adminRoute.PUT("/", controller.UpdateUser)
 				adminRoute.DELETE("/:id", controller.DeleteUser)
 				adminRoute.DELETE("/:id/reset_passkey", controller.AdminResetPasskey)

@@ -30,6 +30,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/console_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/xuri/excelize/v2"
@@ -163,18 +164,25 @@ func financeOpenPayDB() (*gorm.DB, bool) {
 	return payDB, true
 }
 
-func financeAssemble(startSec, endSec int64, startS, endS string) *financeDetail {
+func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) *financeDetail {
 	detail := &financeDetail{Start: startS, End: endS}
 	payDB, payOK := financeOpenPayDB()
 	detail.PayOK = payOK
+	selfOnly := scopeUID > 0
+	userFilter := ""
+	args := []interface{}{startSec, endSec}
+	if selfOnly {
+		userFilter = " AND user_id = ? "
+		args = []interface{}{scopeUID, startSec, endSec}
+	}
 
 	// settled recharges (new-api side)
 	var topups []financeTopupRow
 	if err := model.DB.Raw(`
 		SELECT id, user_id, trade_no, amount, complete_time, payment_method
 		FROM top_ups WHERE status = 'success'
-		  AND complete_time >= ? AND complete_time < ?
-		ORDER BY complete_time, id`, startSec, endSec).Scan(&topups).Error; err != nil {
+		  AND complete_time >= ? AND complete_time < ?`+userFilter+`
+		ORDER BY complete_time, id`, append(args, scopeUID)...).Scan(&topups).Error; err != nil {
 		common.SysError("finance detail topups: " + err.Error())
 	}
 	tradeSet := map[string]bool{}
