@@ -166,6 +166,8 @@ func financeOpenPayDB() (*gorm.DB, bool) {
 
 func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) *financeDetail {
 	detail := &financeDetail{Start: startS, End: endS}
+	detail.Recharges = []financeRecharge{}
+	detail.Accounts = []financeAccount{}
 	payDB, payOK := financeOpenPayDB()
 	detail.PayOK = payOK
 	selfOnly := scopeUID > 0
