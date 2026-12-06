@@ -234,13 +234,20 @@ export function FinanceDetail() {
             type='button'
             size='sm'
             onClick={() => load(day(start), day(end))}
-            disabled={busy}
-            aria-busy={busy}
+            disabled={searchBusy}
+            aria-busy={searchBusy}
           >
-            {busy && <Loader2 className='animate-spin' />}
+            {searchBusy && <Loader2 className='animate-spin' />}
             {t('Search')}
           </Button>
-          <Button size='sm' variant='outline' onClick={() => exportExcel(tab)} disabled={busy}>
+          <Button
+            size='sm'
+            variant='outline'
+            onClick={() => exportExcel(tab)}
+            disabled={exportBusy}
+            aria-busy={exportBusy}
+          >
+            {exportBusy && <Loader2 className='animate-spin' />}
             {t('导出')}
           </Button>
         </div>
