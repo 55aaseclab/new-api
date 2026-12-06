@@ -239,12 +239,6 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 	}
 	var auditsAll []auditRow
 	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? AND created_at < ? ORDER BY created_at, id`, startSec, endSec).Scan(&auditsAll).Error
-	audits = make([]auditRow, 0, len(auditsAll))
-	for _, a := range auditsAll {
-		if uid, _, ok := parseAdjust(a); ok && keepUser(uid) {
-			audits = append(audits, a)
-		}
-	}
 	parseAdjust := func(a auditRow) (int, int64, bool) {
 		var o struct {
 			Op struct {
@@ -269,6 +263,12 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			}
 		}
 		return a.UserId, 0, false
+	}
+	audits := make([]auditRow, 0, len(auditsAll))
+	for _, a := range auditsAll {
+		if uid, _, ok := parseAdjust(a); ok && keepUser(uid) {
+			audits = append(audits, a)
+		}
 	}
 	var adjusts []financeAdjustRow
 	for _, a := range audits {
