@@ -57,6 +57,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const { status } = useStatus()
   const financeEnabled = status?.finance_enabled !== false
   const personalItems: NavItem[] = [
+    {
+      title: t('Wallet'),
+      url: '/wallet',
+      icon: Wallet,
+    },
     ...(financeEnabled
       ? [
           {
@@ -66,11 +71,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           },
         ]
       : []),
-    {
-      title: t('Wallet'),
-      url: '/wallet',
-      icon: Wallet,
-    },
     {
       title: t('Profile'),
       url: '/profile',
