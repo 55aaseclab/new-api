@@ -167,7 +167,7 @@ export function FinanceDetail() {
   }, [])
 
   const exportExcel = async (currentTab: string) => {
-    setSearchBusy(true)
+    setExportBusy(true)
     try {
       const resp = await api.get('/api/user/finance/export', {
         params: { start: day(start), end: day(end), sheet: currentTab },
