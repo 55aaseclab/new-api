@@ -224,7 +224,7 @@ export function FinanceDetail() {
               <Card>
                 <CardContent className='p-0'>
                   <Table>
-                    <TableHeader>
+                    <TableHeader className='sticky top-0 z-10 bg-card'>
                       <TableRow>
                         <TableHead>{t('充值记录ID')}</TableHead>
                         <TableHead>{t('商户订单号')}</TableHead>
@@ -267,7 +267,7 @@ export function FinanceDetail() {
                 <Card>
                   <CardContent className='p-0'>
                     <Table>
-                      <TableHeader>
+                      <TableHeader className='sticky top-0 z-10 bg-card'>
                         <TableRow>
                           <TableHead>{t('内部账户ID')}</TableHead>
                           <TableHead>{t('期初额度($)')}</TableHead>
