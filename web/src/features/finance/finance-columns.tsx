@@ -127,12 +127,6 @@ export function useFinanceAccountColumns(): ColumnDef<AccountRow>[] {
         size: 100,
       },
       {
-        accessorKey: 'aff_pending',
-        header: t('邀请佣金未提现($)'),
-        cell: ({ row }) => money(row.original.aff_pending),
-        size: 130,
-      },
-      {
         accessorKey: 'invitee_grant',
         header: t('被邀请奖励($)'),
         cell: ({ row }) => money(row.original.invitee_grant),
@@ -167,6 +161,12 @@ export function useFinanceAccountColumns(): ColumnDef<AccountRow>[] {
         header: t('退款扣回($)'),
         cell: ({ row }) => money(row.original.refund),
         size: 100,
+      },
+      {
+        accessorKey: 'aff_pending',
+        header: t('邀请佣金未提现($)'),
+        cell: ({ row }) => money(row.original.aff_pending),
+        size: 130,
       },
       {
         accessorKey: 'closing',

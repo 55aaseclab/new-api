@@ -667,11 +667,11 @@ func ExportFinance(c *gin.Context) {
 	}
 
 	if want(sheetAccount) {
-		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "邀请所得($)", "邀请佣金提现到账($)", "邀请佣金未提现($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "期末额度($)"})
+		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "邀请所得($)", "邀请佣金提现到账($)", "邀请佣金未提现($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "消费($)", "退款扣回($)", "期末额度($)"})
 	}
 	r = 2
 	for _, a := range detail.Accounts {
-			textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Refund, a.Consume, a.Invite, a.InvWithd, a.AffPend, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Closing})
+			textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Invite, a.InvWithd, a.AffPend, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Consume, a.Refund, a.Closing})
 		r++
 	}
 	if want(sheetAccount) {
@@ -689,7 +689,7 @@ func ExportFinance(c *gin.Context) {
 			sumAdjust += a.Adjust
 			sumClosing += a.Closing
 		}
-		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, 0.0, sumConsume, sumInvite, sumInvWithd, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing})
+		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, sumInvite, sumInvWithd, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumConsume, 0.0, sumClosing})
 		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "E": "0.0000", "F": "0.00", "G": "0.00", "H": "0.00", "I": "0.00", "J": "0.00", "K": "0.00", "L": "0.00", "M": "0.00", "N": "0.00", "O": "0.0000"} {
 			numberStyle(sheetAccount, col, code)
 		}
