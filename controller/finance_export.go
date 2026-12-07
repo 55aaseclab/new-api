@@ -579,6 +579,9 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		if createdInPeriod[id] {
 			opening = 0
 		}
+		if opening < 0 {
+			opening = 0
+		}
 		uname, deleted := nameOfDeleted(id)
 			uname = nameOf[id]
 		}
