@@ -19,11 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 package controller
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -78,6 +77,7 @@ type financeAccount struct {
 	Redeem   float64 `json:"redeem"`
 	Checkin  float64 `json:"checkin"`
 	Adjust   float64 `json:"adjust"`
+	Residual float64 `json:"residual"`
 	Closing  float64 `json:"closing"`
 }
 
@@ -117,12 +117,6 @@ type financeConsumeRow struct {
 type financeGiftRow struct {
 	UserId  int   `json:"user_id"`
 	Quota   int64 `json:"quota"`
-	TimeSec int64 `json:"t"`
-}
-
-type financeAdjustRow struct {
-	UserId  int   `json:"user_id"`
-	Delta   int64 `json:"delta"`
 	TimeSec int64 `json:"t"`
 }
 
@@ -173,20 +167,70 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 	selfOnly := scopeUID > 0
 	keepUser := func(uid int) bool { return !selfOnly || uid == scopeUID }
 
-	// settled recharges (new-api side)
+	// W-model 账本：总资产 W = users.quota + users.aff_quota（余额 + 佣金池）。
+	// 带时间戳的 W 变动全部可枚举：充值、消费、兑换码、签到、管理员调整、
+	// 邀请奖励（被邀侧入余额、邀请人佣金入池）、root 建号初始额度。
+	// 唯一无记录的变动是 aff 划转（TransferAffQuotaToQuota 把 aff_quota 挪进
+	// quota 且不写日志）——它是 W 的内部转移，W 不变，因此不入账。
+	// 期初 = 建号 0 起对 start 之前全部变动正向累加；期末 = W(now) − end 起变动。
+	// 恒等式：期初+充值+邀请+被邀+兑换码+签到+调整+残差−消费−退款 = 期末；
+	// 调整 = 账期内真实管理员操作（审计日志 + 建号初始额度），残差单列展示。
+	const (
+		winBefore = 0 // t <  startSec
+		winIn     = 1 // startSec <= t < endSec
+		winAfter  = 2 // t >= endSec
+	)
+	bucket := func(t int64) int {
+		switch {
+		case t < startSec:
+			return winBefore
+		case t < endSec:
+			return winIn
+		default:
+			return winAfter
+		}
+	}
+	type ledger struct{ b, i, a int64 }
+	ledgerAdd := func(l *ledger, w int, v int64) {
+		switch w {
+		case winBefore:
+			l.b += v
+		case winIn:
+			l.i += v
+		default:
+			l.a += v
+		}
+	}
+	type wsrc struct {
+		consume, topup, redeem, checkin, adjust, invite, invitee, setup ledger
+	}
+	src := map[int]*wsrc{}
+	srcOf := func(uid int) *wsrc {
+		s, ok := src[uid]
+		if !ok {
+			s = &wsrc{}
+			src[uid] = s
+		}
+		return s
+	}
+
+	// settled recharges (recharges sheet; also the topup side of the ledger)
 	var topupsAll []financeTopupRow
 	if err := model.DB.Raw(`
 		SELECT id, user_id, trade_no, amount, complete_time, payment_method
 		FROM top_ups WHERE status = 'success'
-		  AND complete_time >= ? AND complete_time < ?
-		ORDER BY complete_time, id`, startSec, endSec).Scan(&topupsAll).Error; err != nil {
+		ORDER BY complete_time, id`).Scan(&topupsAll).Error; err != nil {
 		common.SysError("finance detail topups: " + err.Error())
 	}
-	topups := make([]financeTopupRow, 0, len(topupsAll))
+	var topups []financeTopupRow
 	for _, t := range topupsAll {
-		if keepUser(t.UserId) {
+		if !keepUser(t.UserId) {
+			continue
+		}
+		if t.CompleteTime >= startSec && t.CompleteTime < endSec {
 			topups = append(topups, t)
 		}
+		ledgerAdd(&srcOf(t.UserId).topup, bucket(t.CompleteTime), int64(float64(t.Amount)*financeQuotaPerUsd))
 	}
 	tradeSet := map[string]bool{}
 	for _, t := range topups {
@@ -205,32 +249,31 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		}
 	}
 
-	// consumption, gifts, admin adjustments (all quota units, target-attributed)
-	var consumesAll []financeConsumeRow
-	_ = model.DB.Raw(`SELECT user_id, created_at, quota FROM logs WHERE type = 2 AND created_at >= ? AND created_at < ?`, startSec, endSec).Scan(&consumesAll).Error
-	consumes := make([]financeConsumeRow, 0, len(consumesAll))
-	for _, r := range consumesAll {
+	// consumption / check-in / redemption
+	var consumeRows []financeConsumeRow
+	_ = model.DB.Raw(`SELECT user_id, created_at, quota FROM logs WHERE type = 2`).Scan(&consumeRows).Error
+	for _, r := range consumeRows {
 		if keepUser(r.UserId) {
-			consumes = append(consumes, r)
+			ledgerAdd(&srcOf(r.UserId).consume, bucket(r.CreatedAt), -r.Quota)
 		}
 	}
-	var checkinsAll []financeGiftRow
-	_ = model.DB.Raw(`SELECT user_id, quota_awarded AS quota, created_at AS t FROM checkins WHERE created_at >= ? AND created_at < ?`, startSec, endSec).Scan(&checkinsAll).Error
-	checkins := make([]financeGiftRow, 0, len(checkinsAll))
-	for _, g := range checkinsAll {
+	var checkinRows []financeGiftRow
+	_ = model.DB.Raw(`SELECT user_id, quota_awarded AS quota, created_at AS t FROM checkins`).Scan(&checkinRows).Error
+	for _, g := range checkinRows {
 		if keepUser(g.UserId) {
-			checkins = append(checkins, g)
+			ledgerAdd(&srcOf(g.UserId).checkin, bucket(g.TimeSec), g.Quota)
 		}
 	}
-	var redeemsAll []financeGiftRow
-	_ = model.DB.Raw(`SELECT used_user_id AS user_id, quota, redeemed_time AS t FROM redemptions WHERE used_user_id > 0 AND redeemed_time >= ? AND redeemed_time < ?`, startSec, endSec).Scan(&redeemsAll).Error
-	redeems := make([]financeGiftRow, 0, len(redeemsAll))
-	for _, g := range redeemsAll {
+	var redeemRows []financeGiftRow
+	_ = model.DB.Raw(`SELECT used_user_id AS user_id, quota, redeemed_time AS t FROM redemptions WHERE used_user_id > 0`).Scan(&redeemRows).Error
+	for _, g := range redeemRows {
 		if keepUser(g.UserId) {
-			redeems = append(redeems, g)
+			ledgerAdd(&srcOf(g.UserId).redeem, bucket(g.TimeSec), g.Quota)
 		}
 	}
 
+	// admin quota adjustments (audit trail), attributed to the target user;
+	// rows whose target user no longer exists carry no balance anchor
 	type auditRow struct {
 		Id        int64  `json:"id"`
 		UserId    int    `json:"user_id"`
@@ -239,8 +282,8 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		CreatedAt int64  `json:"created_at"`
 		Other     string `json:"other"`
 	}
-	var auditsAll []auditRow
-	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? AND created_at < ? ORDER BY created_at, id`, startSec, endSec).Scan(&auditsAll).Error
+	var audits []auditRow
+	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' ORDER BY created_at, id`).Scan(&audits).Error
 	parseAdjust := func(a auditRow) (int, int64, bool) {
 		var o struct {
 			Op struct {
@@ -251,7 +294,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 				} `json:"params"`
 			} `json:"op"`
 		}
-		if err := json.Unmarshal([]byte(a.Other), &o); err == nil && (o.Op.Params.To != 0 || o.Op.Params.From != 0) {
+		if err := common.Unmarshal([]byte(a.Other), &o); err == nil && (o.Op.Params.To != 0 || o.Op.Params.From != 0) {
 			uid := o.Op.Params.TargetUserID
 			if uid == 0 {
 				uid = a.UserId
@@ -266,241 +309,70 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		}
 		return a.UserId, 0, false
 	}
-	audits := make([]auditRow, 0, len(auditsAll))
-	for _, a := range auditsAll {
-		if uid, _, ok := parseAdjust(a); ok && keepUser(uid) {
-			audits = append(audits, a)
-		}
-	}
-	var adjusts []financeAdjustRow
 	for _, a := range audits {
-		if uid, d, ok := parseAdjust(a); ok {
-			adjusts = append(adjusts, financeAdjustRow{UserId: uid, Delta: d, TimeSec: a.CreatedAt})
+		if uid, d, ok := parseAdjust(a); ok && d != 0 && keepUser(uid) {
+			ledgerAdd(&srcOf(uid).adjust, bucket(a.CreatedAt), d)
 		}
 	}
 
-	// balances: current + mutations after endSec (quota units)
-	type balRow struct {
-		Id        int    `json:"id"`
-		Username  string `json:"username"`
-		Quota     int64  `json:"quota"`
-		AffQuota  int64  `json:"aff_quota"`
-		AffHist   int64  `json:"aff_history"`
-		CreatedAt int64  `json:"created_at"`
-	}
-	var users []balRow
-	_ = model.DB.Raw(`SELECT id, username, quota, aff_quota, aff_history AS aff_hist, created_at FROM users`).Scan(&users)
-	nameOf := map[int]string{}
-	curOf := map[int]int64{}
-	affPend := map[int]int64{}
-	createdInPeriod := map[int]bool{}
-	affHist := map[int]int64{}
-	for _, u := range users {
-		nameOf[u.Id] = u.Username
-		curOf[u.Id] = u.Quota
-		affPend[u.Id] = u.AffQuota
-		affHist[u.Id] = u.AffHist
-		if u.CreatedAt >= startSec && u.CreatedAt < endSec {
-			// 账期内创建的账户（含管理员直接创建、被邀请注册）：期初=0
-			createdInPeriod[u.Id] = true
-		}
-	}
-	nameOfDeleted := func(id int) (string, bool) {
-		for _, u := range users {
-			if u.Id == id {
-				return "", false
-			}
-		}
-		return fmt.Sprintf("(已删除账号 #%d)", id), true
-	}
-	var consumeAfter []struct {
-		UserId int   `json:"u"`
-		Total  int64 `json:"v"`
-	}
-	_ = model.DB.Raw(`SELECT user_id AS u, SUM(quota) AS v FROM logs WHERE type = 2 AND created_at >= ? GROUP BY user_id`, endSec).Scan(&consumeAfter)
-	var creditAfter []struct {
-		UserId int   `json:"u"`
-		Total  int64 `json:"v"`
-	}
-	_ = model.DB.Raw(`SELECT user_id AS u, SUM(amount) AS v FROM top_ups WHERE status='success' AND complete_time >= ? GROUP BY user_id`, endSec).Scan(&creditAfter)
-	var giftAfter []struct {
-		UserId int   `json:"u"`
-		Total  int64 `json:"v"`
-	}
-	_ = model.DB.Raw(`SELECT user_id AS u, SUM(quota_awarded) AS v FROM checkins WHERE created_at >= ? GROUP BY user_id`, endSec).Scan(&giftAfter)
-	var redeemAfter []struct {
-		UserId int   `json:"u"`
-		Total  int64 `json:"v"`
-	}
-	_ = model.DB.Raw(`SELECT used_user_id AS u, SUM(quota) AS v FROM redemptions WHERE used_user_id > 0 AND redeemed_time >= ? GROUP BY used_user_id`, endSec).Scan(&redeemAfter)
-	var auditAfter []auditRow
-	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at >= ? ORDER BY created_at, id`, endSec).Scan(&auditAfter)
-
-	// per-user aggregation (quota units)
-	inCredit := map[int]int64{}
-	inConsume := map[int]int64{}
-	inRedeem := map[int]int64{}
-	inCheckin := map[int]int64{}
-	inAdjust := map[int]int64{}
-	afterCredit := map[int]int64{}
-	afterConsume := map[int]int64{}
-	afterRedeem := map[int]int64{}
-	afterCheckin := map[int]int64{}
-	afterAdjust := map[int]int64{}
-	touch := map[int]bool{}
-	// invitation income (quota units): inviter earns QuotaForInvitee per invited
-	// registration in period. Rate history: $2 (1000000) before 2026-12-05,
-	// current option value since.
-	inviteRate := int64(1000000)
-	var rateOpt string
-	_ = model.DB.Raw(`SELECT value FROM options WHERE key = 'QuotaForInvitee'`).Scan(&rateOpt).Error
-	if v, err := strconv.ParseInt(strings.TrimSpace(rateOpt), 10, 64); err == nil && v > 0 {
+	// invitation rewards, both credited at the invitee's created_at:
+	// invitee bonus lands in quota, inviter commission in the aff pool.
+	// Rate eras: $2 (1M quota) before 2026-12-05, current option values since.
+	inviteRate, inviterRate := int64(1000000), int64(1000000)
+	var optVal string
+	_ = model.DB.Raw(`SELECT value FROM options WHERE key = 'QuotaForInvitee'`).Scan(&optVal).Error
+	if v, err := strconv.ParseInt(strings.TrimSpace(optVal), 10, 64); err == nil && v > 0 {
 		inviteRate = v
 	}
-	rateBoundary := int64(1796467200) // 2026-12-05 00:00 +08:00 — rate changed 2 -> 20
-	inviteRateAt := func(createdAt int64) int64 {
-		if createdAt >= rateBoundary {
-			return inviteRate
-		}
-		return 1000000
+	optVal = ""
+	_ = model.DB.Raw(`SELECT value FROM options WHERE key = 'QuotaForInviter'`).Scan(&optVal).Error
+	if v, err := strconv.ParseInt(strings.TrimSpace(optVal), 10, 64); err == nil && v > 0 {
+		inviterRate = v
 	}
+	const rateBoundary = int64(1796467200) // 2026-12-05 00:00 +08:00 — rate changed 2 -> 20
 	type inviteeRow struct {
 		Id        int   `json:"id"`
 		InviterId int   `json:"inviter_id"`
 		CreatedAt int64 `json:"created_at"`
 	}
 	var invitees []inviteeRow
-	_ = model.DB.Raw(`SELECT id, inviter_id, created_at FROM users WHERE inviter_id > 0 AND deleted_at IS NULL`).Scan(&invitees)
-	inviteIncome := map[int]int64{}
-	inviteeGrant := map[int]int64{}
-	afterInvite := map[int]int64{}
+	_ = model.DB.Raw(`SELECT id, inviter_id, created_at FROM users WHERE inviter_id > 0 AND deleted_at IS NULL`).Scan(&invitees).Error
 	for _, iv := range invitees {
-		rate := inviteRateAt(iv.CreatedAt)
-		if selfOnly {
-			// self 模式：只处理自己作为邀请人（邀请所得）或被邀请人（被邀奖励）的记录
-			if iv.InviterId == scopeUID && iv.CreatedAt >= startSec && iv.CreatedAt < endSec {
-				inviteIncome[scopeUID] += rate
+		w := bucket(iv.CreatedAt)
+		if iv.InviterId != iv.Id && keepUser(iv.InviterId) {
+			rate := inviterRate
+			if iv.CreatedAt < rateBoundary {
+				rate = 1000000
 			}
-			if iv.InviterId == scopeUID && iv.CreatedAt >= endSec {
-				afterInvite[scopeUID] += rate
+			ledgerAdd(&srcOf(iv.InviterId).invite, w, rate)
+		}
+		if keepUser(iv.Id) {
+			rate := inviteRate
+			if iv.CreatedAt < rateBoundary {
+				rate = 1000000
 			}
-			if iv.Id == scopeUID && iv.CreatedAt >= startSec && iv.CreatedAt < endSec {
-				inviteeGrant[scopeUID] = rate
-				createdInPeriod[scopeUID] = true
-			}
-			touch[scopeUID] = true
-			continue
-		}
-		if iv.CreatedAt >= startSec && iv.CreatedAt < endSec {
-			inviteIncome[iv.InviterId] += rate
-			touch[iv.InviterId] = true
-			inviteeGrant[iv.Id] = rate
-			createdInPeriod[iv.Id] = true
-		} else if iv.CreatedAt >= endSec {
-			afterInvite[iv.InviterId] += rate
+			ledgerAdd(&srcOf(iv.Id).invitee, w, rate)
 		}
 	}
-	for _, t := range topups {
-		inCredit[t.UserId] += int64(float64(t.Amount) * financeQuotaPerUsd)
-		touch[t.UserId] = true
+
+	// balance snapshot (quota + aff pool + cumulative commission)
+	type balRow struct {
+		Id        int    `json:"id"`
+		Username  string `json:"username"`
+		Quota     int64  `json:"quota"`
+		AffQuota  int64  `json:"aff_quota"`
+		AffHist   int64  `json:"aff_hist"`
+		CreatedAt int64  `json:"created_at"`
 	}
-	for _, a := range adjusts {
-		inAdjust[a.UserId] += a.Delta
-		touch[a.UserId] = true
+	var users []balRow
+	_ = model.DB.Raw(`SELECT id, username, quota, aff_quota, aff_history AS aff_hist, created_at FROM users`).Scan(&users)
+	userOf := make(map[int]*balRow, len(users))
+	for i := range users {
+		userOf[users[i].Id] = &users[i]
 	}
-	for _, r := range consumes {
-		inConsume[r.UserId] += r.Quota
-		touch[r.UserId] = true
-	}
-	for _, g := range checkins {
-		inCheckin[g.UserId] += g.Quota
-		touch[g.UserId] = true
-	}
-	for _, g := range redeems {
-		inRedeem[g.UserId] += g.Quota
-		touch[g.UserId] = true
-	}
-	for _, r := range creditAfter {
-		if keepUser(r.UserId) {
-			afterCredit[r.UserId] += int64(float64(r.Total) * financeQuotaPerUsd)
-		}
-	}
-	for _, a := range auditAfter {
-		if uid, d, ok := parseAdjust(a); ok && keepUser(uid) {
-			afterAdjust[uid] += d
-		}
-	}
-	for _, r := range giftAfter {
-		if keepUser(r.UserId) {
-			afterCheckin[r.UserId] += r.Total
-		}
-	}
-	for _, r := range redeemAfter {
-		if keepUser(r.UserId) {
-			afterRedeem[r.UserId] += r.Total
-		}
-	}
-	for _, r := range consumeAfter {
-		if keepUser(r.UserId) {
-			afterConsume[r.UserId] = r.Total
-		}
-	}
-	invWithdrawn := map[int]int64{}
-	// per-user opening: forward-compute from ALL movements before startSec
-	var beforeConsume []struct {
-		UserId int   `json:"u"`
-		Total  int64 `json:"v"`
-	}
-	_ = model.DB.Raw(`SELECT user_id AS u, SUM(quota) AS v FROM logs WHERE type = 2 AND created_at < ? GROUP BY user_id`, startSec).Scan(&beforeConsume)
-	var beforeTopup []struct {
-		UserId int   `json:"u"`
-		Total  int64 `json:"v"`
-	}
-	_ = model.DB.Raw(`SELECT user_id AS u, SUM(amount*500000) AS v FROM top_ups WHERE status='success' AND complete_time < ? GROUP BY user_id`, startSec).Scan(&beforeTopup)
-	var beforeCheckin []struct {
-		UserId int   `json:"u"`
-		Total  int64 `json:"v"`
-	}
-	_ = model.DB.Raw(`SELECT user_id AS u, SUM(quota_awarded) AS v FROM checkins WHERE created_at < ? GROUP BY user_id`, startSec).Scan(&beforeCheckin)
-	var beforeRedeem []struct {
-		UserId int   `json:"u"`
-		Total  int64 `json:"v"`
-	}
-	_ = model.DB.Raw(`SELECT used_user_id AS u, SUM(quota) AS v FROM redemptions WHERE used_user_id > 0 AND redeemed_time < ? GROUP BY used_user_id`, startSec).Scan(&beforeRedeem)
-	var beforeAudit []auditRow
-	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at < ? ORDER BY created_at, id`, startSec).Scan(&beforeAudit)
-	var beforeInvitees []inviteeRow
-	_ = model.DB.Raw(`SELECT id, inviter_id, created_at FROM users WHERE inviter_id > 0 AND deleted_at IS NULL AND created_at < ?`).Scan(&beforeInvitees)
-	beforeNet := map[int]int64{}
-	for _, u := range users {
-		if u.CreatedAt < startSec {
-			beforeNet[u.Id] += 1000000 // 注册赠送（旧费率 $2 = 1M quota）
-		}
-	}
-	for _, r := range beforeTopup {
-		beforeNet[r.UserId] += r.Total * 500000
-	}
-	for _, r := range beforeConsume {
-		beforeNet[r.UserId] -= r.Total
-	}
-	for _, r := range beforeCheckin {
-		beforeNet[r.UserId] += r.Total
-	}
-	for _, r := range beforeRedeem {
-		beforeNet[r.UserId] += r.Total
-	}
-	for _, a := range beforeAudit {
-		if uid, d, ok := parseAdjust(a); ok {
-			beforeNet[uid] += d
-		}
-	}
-	for _, iv := range beforeInvitees {
-		beforeNet[iv.InviterId] += 1000000 // 邀请所得（旧费率 $2）
-	}
-	for _, u := range users {
-		if keepUser(u.Id) {
-			invWithdrawn[u.Id] = u.AffHist - u.AffQuota
-		}
+	// root 建号初始额度：controller/setup.go 固定写入 Quota=100000000，无日志
+	if u1, ok := userOf[1]; ok && keepUser(1) {
+		ledgerAdd(&srcOf(1).setup, bucket(u1.CreatedAt), 100000000)
 	}
 
 	// recharges sheet rows
@@ -542,7 +414,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 				orphans = append(orphans, o)
 			}
 		}
-		sort.Slice(orphans, func(i, j int) bool { return *orphans[i].PaidAt < *orphans[j].PaidAt })
+		slices.SortFunc(orphans, func(i, j *financeOrderRow) int { return int(*i.PaidAt - *j.PaidAt) })
 		for _, o := range orphans {
 			detail.Recharges = append(detail.Recharges, financeRecharge{
 				TradeNo: o.OutTradeNo, WxTradeNo: *o.TradeNo,
@@ -553,45 +425,47 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		}
 	}
 
-	// per-account summary
+	// per-account rows: everyone with in-period ledger activity (or the
+	// self-scope user), sorted by id; hard-deleted ids have no balance
+	// anchor and are dropped
+	ids := make([]int, 0, len(src))
+	for uid, s := range src {
+		inPeriod := s.consume.i + s.topup.i + s.redeem.i + s.checkin.i + s.adjust.i + s.invite.i + s.invitee.i + s.setup.i
+		if inPeriod != 0 {
+			ids = append(ids, uid)
+		}
+	}
 	if selfOnly {
-		touch[scopeUID] = true
+		ids = append(ids, scopeUID)
 	}
-	ids := make([]int, 0, len(touch))
-	for id := range touch {
-		ids = append(ids, id)
-	}
-	sort.Ints(ids)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
 	for _, id := range ids {
-		curUsd := financeUsd(float64(curOf[id]))
-		afterUsd := financeUsd(float64(afterCredit[id] + afterInvite[id] + afterRedeem[id] + afterCheckin[id] + afterAdjust[id] - afterConsume[id]))
-		ending := curUsd - afterUsd
-		rechargeUsd := financeUsd(float64(inCredit[id]))
-		inviteUsd := financeUsd(float64(inviteIncome[id]))
-		redeemUsd := financeUsd(float64(inRedeem[id]))
-		checkinUsd := financeUsd(float64(inCheckin[id]))
-		inviteeUsd := financeUsd(float64(inviteeGrant[id]))
-		consumeUsd := financeUsd(float64(inConsume[id]))
-		adjustUsd := financeUsd(float64(inAdjust[id]))
-		invWithdUsd := financeUsd(float64(invWithdrawn[id]))
-		// 期初 = 正向计算：建号(0) + 账期前全部变动（充值+消费+邀请+调整+提现）
-		opening := financeUsd(float64(beforeNet[id]))
-		if createdInPeriod[id] {
-			opening = 0
+		u, ok := userOf[id]
+		if !ok {
+			continue
 		}
-		if opening < 0 {
-			opening = 0
-		}
-		uname, deleted := nameOfDeleted(id)
-		if !deleted {
-			uname = nameOf[id]
-		}
+		s := srcOf(id)
+		wnow := u.Quota + u.AffQuota
+		before := s.consume.b + s.topup.b + s.redeem.b + s.checkin.b + s.adjust.b + s.invite.b + s.invitee.b + s.setup.b
+		after := s.consume.a + s.topup.a + s.redeem.a + s.checkin.a + s.adjust.a + s.invite.a + s.invitee.a + s.setup.a
+		trackedAll := before + s.consume.i + s.topup.i + s.redeem.i + s.checkin.i + s.adjust.i + s.invite.i + s.invitee.i + s.setup.i + after
+		resid := wnow - trackedAll
 		detail.Accounts = append(detail.Accounts, financeAccount{
-			UserId: id, Username: uname, Opening: opening,
-			Recharge: rechargeUsd, Refund: 0,
-			Consume: consumeUsd, Invite: inviteUsd, AffPend: financeUsd(float64(affPend[id])),
-			Invitee: inviteeUsd, InvWithd: invWithdUsd, Redeem: redeemUsd,
-			Checkin: checkinUsd, Adjust: adjustUsd, Closing: ending,
+			UserId: id, Username: u.Username,
+			Opening: financeUsd(float64(before)),
+			Closing: financeUsd(float64(wnow - after)),
+			Recharge: financeUsd(float64(s.topup.i)),
+			Invite:   financeUsd(float64(s.invite.i)),
+			AffPend:  financeUsd(float64(u.AffQuota)),
+			Invitee:  financeUsd(float64(s.invitee.i)),
+			InvWithd: financeUsd(float64(u.AffHist - u.AffQuota)),
+			Redeem:   financeUsd(float64(s.redeem.i)),
+			Checkin:  financeUsd(float64(s.checkin.i)),
+			Adjust:   financeUsd(float64(s.adjust.i + s.setup.i)),
+			Residual: financeUsd(float64(resid)),
+			Consume:  financeUsd(float64(-s.consume.i)),
+			Refund:   0,
 		})
 	}
 	return detail
@@ -611,7 +485,7 @@ func financeScope(c *gin.Context) (int, bool) {
 			Enabled bool `json:"enabled"`
 			Finance bool `json:"finance"`
 		}
-		if err := json.Unmarshal([]byte(cfg), &m); err == nil {
+		if err := common.Unmarshal([]byte(cfg), &m); err == nil {
 			if p, ok := m["personal"]; ok && !p.Finance {
 				c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "财务明细功能未开启"})
 				return 0, false
@@ -718,15 +592,15 @@ func ExportFinance(c *gin.Context) {
 	}
 
 	if want(sheetAccount) {
-		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "邀请所得($)", "邀请佣金提现到账($)", "邀请佣金未提现($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "消费($)", "退款扣回($)", "期末额度($)"})
+		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "邀请所得($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "未捕获残差($)", "消费($)", "退款扣回($)", "期末额度($)", "邀请佣金提现到账($)", "邀请佣金未提现($)"})
 	}
 	r = 2
 	for _, a := range detail.Accounts {
-			textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Invite, a.InvWithd, a.AffPend, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Consume, a.Refund, a.Closing})
+		textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Invite, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Residual, a.Consume, a.Refund, a.Closing, a.InvWithd, a.AffPend})
 		r++
 	}
 	if want(sheetAccount) {
-		sumOpening, sumRecharge, sumConsume, sumInvite, sumInvWithd, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+		sumOpening, sumRecharge, sumConsume, sumInvite, sumInvWithd, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumClosing := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
 		for _, a := range detail.Accounts {
 			sumOpening += a.Opening
 			sumRecharge += a.Recharge
@@ -738,10 +612,11 @@ func ExportFinance(c *gin.Context) {
 			sumRedeem += a.Redeem
 			sumCheckin += a.Checkin
 			sumAdjust += a.Adjust
+			sumResidual += a.Residual
 			sumClosing += a.Closing
 		}
-		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, sumInvite, sumInvWithd, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumConsume, 0.0, sumClosing})
-		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "E": "0.0000", "F": "0.00", "G": "0.00", "H": "0.00", "I": "0.00", "J": "0.00", "K": "0.00", "L": "0.00", "M": "0.00", "N": "0.00", "O": "0.0000"} {
+		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, sumInvite, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumConsume, 0.0, sumClosing, sumInvWithd, sumAffPend})
+		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "D": "0.00", "E": "0.00", "F": "0.00", "G": "0.00", "H": "0.0000", "I": "0.0000", "J": "0.0000", "K": "0.00", "L": "0.0000", "M": "0.00", "N": "0.00"} {
 			numberStyle(sheetAccount, col, code)
 		}
 	}

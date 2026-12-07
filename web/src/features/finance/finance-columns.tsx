@@ -18,8 +18,42 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { ColumnDef } from '@tanstack/react-table'
 
-import type { RechargeRow, AccountRow } from './types'
+export interface RechargeRow {
+  id: number | null
+  trade_no: string
+  wx_trade_no: string
+  user_id: number | null
+  paid_at: string
+  credit_at: string
+  money: number
+  currency: string
+  amount: number | null
+  payment_method: string
+  note: string
+}
+
+// 恒等式：期初 + 充值 + 邀请 + 被邀 + 兑换码 + 签到 + 调整 + 残差 − 消费 − 退款 = 期末
+// residual = 未捕获残差（应≈0，非零代表无记录的变动，如实展示）
+// invite_withdraw / aff_pending 是信息列（累计已提现 / 当前未提现），不入恒等式
+export interface AccountRow {
+  user_id: number
+  username?: string
+  opening: number
+  recharge: number
+  invite: number
+  invitee_grant: number
+  redeem: number
+  checkin: number
+  adjust: number
+  residual: number
+  consume: number
+  refund: number
+  closing: number
+  invite_withdraw: number
+  aff_pending: number
+}
 
 const money = (v: number | null | undefined, dp = 2) =>
   v === null || v === undefined ? '' : v.toFixed(dp)
@@ -151,6 +185,12 @@ export function useFinanceAccountColumns(): ColumnDef<AccountRow>[] {
         size: 90,
       },
       {
+        accessorKey: 'residual',
+        header: t('未捕获残差($)'),
+        cell: ({ row }) => money(row.original.residual, 4),
+        size: 110,
+      },
+      {
         accessorKey: 'consume',
         header: t('消费($)'),
         cell: ({ row }) => money(row.original.consume, 4),
@@ -163,16 +203,22 @@ export function useFinanceAccountColumns(): ColumnDef<AccountRow>[] {
         size: 100,
       },
       {
-        accessorKey: 'aff_pending',
-        header: t('邀请佣金未提现($)'),
-        cell: ({ row }) => money(row.original.aff_pending),
-        size: 130,
-      },
-      {
         accessorKey: 'closing',
         header: t('期末额度($)'),
         cell: ({ row }) => money(row.original.closing, 4),
         size: 110,
+      },
+      {
+        accessorKey: 'invite_withdraw',
+        header: t('邀请佣金提现到账($)'),
+        cell: ({ row }) => money(row.original.invite_withdraw),
+        size: 130,
+      },
+      {
+        accessorKey: 'aff_pending',
+        header: t('邀请佣金未提现($)'),
+        cell: ({ row }) => money(row.original.aff_pending),
+        size: 130,
       },
     ],
     [t]
