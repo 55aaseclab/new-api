@@ -583,6 +583,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			opening = 0
 		}
 		uname, deleted := nameOfDeleted(id)
+		if !deleted {
 			uname = nameOf[id]
 		}
 		detail.Accounts = append(detail.Accounts, financeAccount{
