@@ -49,6 +49,12 @@ const (
 
 var financeCST = time.FixedZone("Asia/Shanghai", 8*3600)
 
+// 两条口径公式备注（页面与导出共用）：
+// 公式一 = 账期恒等式（期末额度=总资产口径）
+// 公式二 = 钱包勾稽（可用余额与账本的桥）
+const financeNoteIdentity = "公式一（账期恒等式）：期初额度+充值入账+邀请所得+被邀请奖励+兑换码+签到+调整+未捕获残差−消费−退款=期末额度；期末额度=账户总资产（余额+佣金池），佣金划转属内部转移、不入账"
+const financeNoteWallet = "公式二（钱包勾稽）：可用余额(钱包)+邀请佣金未提现=当前总资产，账期截止到今天时=期末额度；邀请佣金提现到账=累计已落袋（信息列）"
+
 type financeRecharge struct {
 	Id            *int64  `json:"id"`
 	TradeNo       string  `json:"trade_no"`
@@ -79,6 +85,7 @@ type financeAccount struct {
 	Adjust   float64 `json:"adjust"`
 	Residual float64 `json:"residual"`
 	Closing  float64 `json:"closing"`
+	Wallet   float64 `json:"wallet"`
 }
 
 type financeDetail struct {
@@ -466,6 +473,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			Residual: financeUsd(float64(resid)),
 			Consume:  financeUsd(float64(-s.consume.i)),
 			Refund:   0,
+			Wallet:   financeUsd(float64(u.Quota)),
 		})
 	}
 	return detail
@@ -592,15 +600,15 @@ func ExportFinance(c *gin.Context) {
 	}
 
 	if want(sheetAccount) {
-		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "邀请所得($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "未捕获残差($)", "消费($)", "退款扣回($)", "期末额度($)", "邀请佣金提现到账($)", "邀请佣金未提现($)"})
+		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "邀请所得($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "未捕获残差($)", "消费($)", "退款扣回($)", "期末额度($)", "邀请佣金提现到账($)", "邀请佣金未提现($)", "可用余额(钱包)($)"})
 	}
 	r = 2
 	for _, a := range detail.Accounts {
-		textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Invite, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Residual, a.Consume, a.Refund, a.Closing, a.InvWithd, a.AffPend})
+		textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Invite, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Residual, a.Consume, a.Refund, a.Closing, a.InvWithd, a.AffPend, a.Wallet})
 		r++
 	}
 	if want(sheetAccount) {
-		sumOpening, sumRecharge, sumConsume, sumInvite, sumInvWithd, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumClosing := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+		sumOpening, sumRecharge, sumConsume, sumInvite, sumInvWithd, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumClosing, sumWallet := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
 		for _, a := range detail.Accounts {
 			sumOpening += a.Opening
 			sumRecharge += a.Recharge
@@ -614,9 +622,14 @@ func ExportFinance(c *gin.Context) {
 			sumAdjust += a.Adjust
 			sumResidual += a.Residual
 			sumClosing += a.Closing
+			sumWallet += a.Wallet
 		}
-		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, sumInvite, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumConsume, 0.0, sumClosing, sumInvWithd, sumAffPend})
-		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "D": "0.00", "E": "0.00", "F": "0.00", "G": "0.00", "H": "0.0000", "I": "0.0000", "J": "0.0000", "K": "0.00", "L": "0.0000", "M": "0.00", "N": "0.00"} {
+		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, sumInvite, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumConsume, 0.0, sumClosing, sumInvWithd, sumAffPend, sumWallet})
+		r++
+		textRow(sheetAccount, r, []interface{}{"备注：" + financeNoteIdentity})
+		r++
+		textRow(sheetAccount, r, []interface{}{"备注：" + financeNoteWallet})
+		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "D": "0.00", "E": "0.00", "F": "0.00", "G": "0.00", "H": "0.0000", "I": "0.0000", "J": "0.0000", "K": "0.00", "L": "0.0000", "M": "0.00", "N": "0.00", "O": "0.00"} {
 			numberStyle(sheetAccount, col, code)
 		}
 	}

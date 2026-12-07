@@ -53,6 +53,7 @@ export interface AccountRow {
   closing: number
   invite_withdraw: number
   aff_pending: number
+  wallet: number
 }
 
 const money = (v: number | null | undefined, dp = 2) =>
@@ -218,6 +219,12 @@ export function useFinanceAccountColumns(): ColumnDef<AccountRow>[] {
         accessorKey: 'aff_pending',
         header: t('邀请佣金未提现($)'),
         cell: ({ row }) => money(row.original.aff_pending),
+        size: 130,
+      },
+      {
+        accessorKey: 'wallet',
+        header: t('可用余额(钱包)($)'),
+        cell: ({ row }) => money(row.original.wallet),
         size: 130,
       },
     ],
