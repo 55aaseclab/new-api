@@ -73,7 +73,8 @@ type financeAccount struct {
 	Consume  float64 `json:"consume"`
 	Invite   float64 `json:"invite"`
 	AffPend  float64 `json:"aff_pending"`
-	Invitee  float64 `json:"invitee_grant"`
+	Invitee    float64 `json:"invitee_grant"`
+	InvWithd  float64 `json:"invite_withdraw"`
 	Redeem   float64 `json:"redeem"`
 	Checkin  float64 `json:"checkin"`
 	Adjust   float64 `json:"adjust"`
@@ -284,18 +285,20 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		Username  string `json:"username"`
 		Quota     int64  `json:"quota"`
 		AffQuota  int64  `json:"aff_quota"`
+		AffHist   int64  `json:"aff_history"`
 		CreatedAt int64  `json:"created_at"`
 	}
 	var users []balRow
-	_ = model.DB.Raw(`SELECT id, username, quota, aff_quota, created_at FROM users`).Scan(&users)
+	_ = model.DB.Raw(`SELECT id, username, quota, aff_quota, aff_history AS aff_hist, created_at FROM users`).Scan(&users)
 	nameOf := map[int]string{}
 	curOf := map[int]int64{}
 	affPend := map[int]int64{}
-	createdInPeriod := map[int]bool{}
+	affHist := map[int]int64{}
 	for _, u := range users {
 		nameOf[u.Id] = u.Username
 		curOf[u.Id] = u.Quota
 		affPend[u.Id] = u.AffQuota
+		affHist[u.Id] = u.AffHist
 		if u.CreatedAt >= startSec && u.CreatedAt < endSec {
 			// 账期内创建的账户（含管理员直接创建、被邀请注册）：期初=0
 			createdInPeriod[u.Id] = true
@@ -441,6 +444,12 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			afterConsume[r.UserId] = r.Total
 		}
 	}
+	invWithdrawn := map[int]int64{}
+	for _, u := range users {
+		if keepUser(u.Id) {
+			invWithdrawn[u.Id] = u.AffHist - u.AffQuota
+		}
+	}
 
 	// recharges sheet rows
 	for _, t := range topups {
@@ -512,12 +521,13 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		inviteeUsd := financeUsd(float64(inviteeGrant[id]))
 		consumeUsd := financeUsd(float64(inConsume[id]))
 		adjustUsd := financeUsd(float64(inAdjust[id]))
+		invWithdUsd := financeUsd(float64(invWithdrawn[id]))
 		opening := financeUsd(float64(0))
 		if createdInPeriod[id] {
 			// 账期内注册：期初=0；被邀请奖励独立列；未捕获残差并入调整
 			adjustUsd = ending - rechargeUsd - inviteUsd - inviteeUsd - redeemUsd - checkinUsd + consumeUsd
 		} else {
-			inUsd := financeUsd(float64(inCredit[id] + inviteIncome[id] + inRedeem[id] + inCheckin[id] + inAdjust[id] - inConsume[id] - inviteeGrant[id]))
+			inUsd := financeUsd(float64(inCredit[id] + inviteIncome[id] + invWithdUsd*financeQuotaPerUsd + inRedeem[id] + inCheckin[id] + inAdjust[id] - inConsume[id] - inviteeGrant[id]))
 			opening = ending - inUsd
 		}
 		uname, deleted := nameOfDeleted(id)
@@ -528,7 +538,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			UserId: id, Username: uname, Opening: opening,
 			Recharge: rechargeUsd, Refund: 0,
 			Consume: consumeUsd, Invite: inviteUsd, AffPend: financeUsd(float64(affPend[id])),
-			Invitee: inviteeUsd, Redeem: redeemUsd,
+			Invitee: inviteeUsd, InvWithd: invWithdUsd, Redeem: redeemUsd,
 			Checkin: checkinUsd, Adjust: adjustUsd, Closing: ending,
 		})
 	}
@@ -656,29 +666,30 @@ func ExportFinance(c *gin.Context) {
 	}
 
 	if want(sheetAccount) {
-		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "邀请所得($)", "邀请佣金未提现($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "期末额度($)"})
+		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "退款扣回($)", "消费($)", "邀请所得($)", "邀请佣金提现到账($)", "邀请佣金未提现($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "期末额度($)"})
 	}
 	r = 2
 	for _, a := range detail.Accounts {
-			textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Refund, a.Consume, a.Invite, a.AffPend, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Closing})
+			textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Refund, a.Consume, a.Invite, a.InvWithd, a.AffPend, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Closing})
 		r++
 	}
 	if want(sheetAccount) {
-		sumOpening, sumRecharge, sumConsume, sumInvite, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+		sumOpening, sumRecharge, sumConsume, sumInvite, sumInvWithd, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
 		for _, a := range detail.Accounts {
 			sumOpening += a.Opening
 			sumRecharge += a.Recharge
 			sumConsume += a.Consume
 			sumInvite += a.Invite
 			sumAffPend += a.AffPend
+			sumInvWithd += a.InvWithd
 			sumInvitee += a.Invitee
 			sumRedeem += a.Redeem
 			sumCheckin += a.Checkin
 			sumAdjust += a.Adjust
 			sumClosing += a.Closing
 		}
-		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, 0.0, sumConsume, sumInvite, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing})
-		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "E": "0.0000", "F": "0.00", "G": "0.00", "H": "0.00", "I": "0.00", "J": "0.00", "K": "0.00", "L": "0.00", "M": "0.0000"} {
+		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, 0.0, sumConsume, sumInvite, sumInvWithd, sumAffPend, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumClosing})
+		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "E": "0.0000", "F": "0.00", "G": "0.00", "H": "0.00", "I": "0.00", "J": "0.00", "K": "0.00", "L": "0.00", "M": "0.00", "N": "0.00", "O": "0.0000"} {
 			numberStyle(sheetAccount, col, code)
 		}
 	}
