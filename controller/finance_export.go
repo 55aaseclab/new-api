@@ -293,6 +293,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 	nameOf := map[int]string{}
 	curOf := map[int]int64{}
 	affPend := map[int]int64{}
+	createdInPeriod := map[int]bool{}
 	affHist := map[int]int64{}
 	for _, u := range users {
 		nameOf[u.Id] = u.Username
@@ -527,7 +528,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			// 账期内注册：期初=0；被邀请奖励独立列；未捕获残差并入调整
 			adjustUsd = ending - rechargeUsd - inviteUsd - inviteeUsd - redeemUsd - checkinUsd + consumeUsd
 		} else {
-			inUsd := financeUsd(float64(inCredit[id] + inviteIncome[id] + invWithdUsd*financeQuotaPerUsd + inRedeem[id] + inCheckin[id] + inAdjust[id] - inConsume[id] - inviteeGrant[id]))
+			inUsd := financeUsd(float64(inCredit[id] + inviteIncome[id] + invWithdUsd + inRedeem[id] + inCheckin[id] + inAdjust[id] - inConsume[id] - inviteeGrant[id]))
 			opening = ending - inUsd
 		}
 		uname, deleted := nameOfDeleted(id)
