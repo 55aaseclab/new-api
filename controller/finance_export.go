@@ -53,7 +53,7 @@ var financeCST = time.FixedZone("Asia/Shanghai", 8*3600)
 // 公式一 = 账期恒等式（期末额度=总资产口径）
 // 公式二 = 钱包勾稽（可用余额与账本的桥）
 const financeNoteIdentity = "公式一（账期恒等式）：期初额度+充值入账+邀请所得+被邀请奖励+兑换码+签到+调整+未捕获残差−消费−退款=期末额度；期末额度=账户总资产（余额+佣金池），佣金划转属内部转移、不入账"
-const financeNoteWallet = "公式二（钱包勾稽）：可用余额(钱包)+邀请佣金未提现=当前总资产，账期截止到今天时=期末额度；邀请佣金提现到账=累计已落袋（信息列）"
+const financeNoteWallet = "公式二（钱包勾稽）：可用余额(钱包)=期末额度−邀请佣金未提现；账期覆盖到今天时，此值应与钱包实测余额分毫不差——不等即账本有漏，可作对账验证；邀请佣金提现到账=累计已落袋（信息列）"
 
 type financeRecharge struct {
 	Id            *int64  `json:"id"`
@@ -454,6 +454,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		}
 		s := srcOf(id)
 		wnow := u.Quota + u.AffQuota
+		closingQuota := wnow - (s.consume.a + s.topup.a + s.redeem.a + s.checkin.a + s.adjust.a + s.invite.a + s.invitee.a + s.setup.a)
 		before := s.consume.b + s.topup.b + s.redeem.b + s.checkin.b + s.adjust.b + s.invite.b + s.invitee.b + s.setup.b
 		after := s.consume.a + s.topup.a + s.redeem.a + s.checkin.a + s.adjust.a + s.invite.a + s.invitee.a + s.setup.a
 		trackedAll := before + s.consume.i + s.topup.i + s.redeem.i + s.checkin.i + s.adjust.i + s.invite.i + s.invitee.i + s.setup.i + after
@@ -473,7 +474,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			Residual: financeUsd(float64(resid)),
 			Consume:  financeUsd(float64(-s.consume.i)),
 			Refund:   0,
-			Wallet:   financeUsd(float64(u.Quota)),
+			Wallet:   financeUsd(float64(closingQuota - u.AffQuota)),
 		})
 	}
 	return detail
