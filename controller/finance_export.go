@@ -446,6 +446,57 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		}
 	}
 	invWithdrawn := map[int]int64{}
+	// per-user opening: forward-compute from ALL movements before startSec
+	var beforeConsume []struct {
+		UserId int   `json:"u"`
+		Total  int64 `json:"v"`
+	}
+	_ = model.DB.Raw(`SELECT user_id AS u, SUM(quota) AS v FROM logs WHERE type = 2 AND created_at < ? GROUP BY user_id`, startSec).Scan(&beforeConsume)
+	var beforeTopup []struct {
+		UserId int   `json:"u"`
+		Total  int64 `json:"v"`
+	}
+	_ = model.DB.Raw(`SELECT user_id AS u, SUM(amount*500000) AS v FROM top_ups WHERE status='success' AND complete_time < ? GROUP BY user_id`, startSec).Scan(&beforeTopup)
+	var beforeCheckin []struct {
+		UserId int   `json:"u"`
+		Total  int64 `json:"v"`
+	}
+	_ = model.DB.Raw(`SELECT user_id AS u, SUM(quota_awarded) AS v FROM checkins WHERE created_at < ? GROUP BY user_id`, startSec).Scan(&beforeCheckin)
+	var beforeRedeem []struct {
+		UserId int   `json:"u"`
+		Total  int64 `json:"v"`
+	}
+	_ = model.DB.Raw(`SELECT used_user_id AS u, SUM(quota) AS v FROM redemptions WHERE used_user_id > 0 AND redeemed_time < ? GROUP BY used_user_id`, startSec).Scan(&beforeRedeem)
+	var beforeAudit []auditRow
+	_ = model.DB.Raw(`SELECT id, user_id, action, content, created_at, other FROM audit_logs WHERE action LIKE 'user.quota%' AND created_at < ? ORDER BY created_at, id`, startSec).Scan(&beforeAudit)
+	var beforeInvitees []inviteeRow
+	_ = model.DB.Raw(`SELECT id, inviter_id, created_at FROM users WHERE inviter_id > 0 AND deleted_at IS NULL AND created_at < ?`).Scan(&beforeInvitees)
+	beforeNet := map[int]int64{}
+	for _, u := range users {
+		if u.CreatedAt < startSec {
+			beforeNet[u.Id] += 1000000 // 注册赠送（旧费率 $2 = 1M quota）
+		}
+	}
+	for _, r := range beforeTopup {
+		beforeNet[r.UserId] += r.Total * 500000
+	}
+	for _, r := range beforeConsume {
+		beforeNet[r.UserId] -= r.Total
+	}
+	for _, r := range beforeCheckin {
+		beforeNet[r.UserId] += r.Total
+	}
+	for _, r := range beforeRedeem {
+		beforeNet[r.UserId] += r.Total
+	}
+	for _, a := range beforeAudit {
+		if uid, d, ok := parseAdjust(a); ok {
+			beforeNet[uid] += d
+		}
+	}
+	for _, iv := range beforeInvitees {
+		beforeNet[iv.InviterId] += 1000000 // 邀请所得（旧费率 $2）
+	}
 	for _, u := range users {
 		if keepUser(u.Id) {
 			invWithdrawn[u.Id] = u.AffHist - u.AffQuota
@@ -523,16 +574,12 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		consumeUsd := financeUsd(float64(inConsume[id]))
 		adjustUsd := financeUsd(float64(inAdjust[id]))
 		invWithdUsd := financeUsd(float64(invWithdrawn[id]))
-		opening := financeUsd(float64(0))
+		// 期初 = 正向计算：建号(0) + 账期前全部变动（充值+消费+邀请+调整+提现）
+		opening := financeUsd(float64(beforeNet[id]))
 		if createdInPeriod[id] {
-			// 账期内注册：期初=0；被邀请奖励独立列；未捕获残差并入调整
-			adjustUsd = ending - rechargeUsd - inviteUsd - inviteeUsd - redeemUsd - checkinUsd + consumeUsd
-		} else {
-			inUsd := financeUsd(float64(inCredit[id] + inviteIncome[id] + inRedeem[id] + inCheckin[id] + inAdjust[id] - inConsume[id] - inviteeGrant[id])) + invWithdUsd
-			opening = ending - inUsd
+			opening = 0
 		}
 		uname, deleted := nameOfDeleted(id)
-		if !deleted {
 			uname = nameOf[id]
 		}
 		detail.Accounts = append(detail.Accounts, financeAccount{
