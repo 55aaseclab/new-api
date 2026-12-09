@@ -459,7 +459,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		// 等价于 期末总资产 − 未提现(现在) + 期后佣金所得：佣金在期后落入池子的
 		// 部分不应从历史期末中扣除（跨周期）；期后划转不可考，该值为其上界、恒 ≥ 0。
 		// 账期覆盖到此刻时（期后无变动）它精确等于当前钱包余额——即账本自验。
-		walletQuota := u.Quota - (s.topup.a + s.redeem.a + s.checkin.a + s.invitee.a + s.adjust.a - s.consume.a)
+		walletQuota := u.Quota - (s.topup.a + s.redeem.a + s.checkin.a + s.invitee.a + s.adjust.a + s.consume.a)
 		before := s.consume.b + s.topup.b + s.redeem.b + s.checkin.b + s.adjust.b + s.invite.b + s.invitee.b + s.setup.b
 		after := s.consume.a + s.topup.a + s.redeem.a + s.checkin.a + s.adjust.a + s.invite.a + s.invitee.a + s.setup.a
 		trackedAll := before + s.consume.i + s.topup.i + s.redeem.i + s.checkin.i + s.adjust.i + s.invite.i + s.invitee.i + s.setup.i + after
