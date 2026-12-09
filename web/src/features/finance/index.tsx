@@ -119,9 +119,6 @@ function AccountsTable(props: { detail: FinanceDetailData | null; busy: boolean 
         skeletonKeyPrefix='finance-accounts'
         applyHeaderSize
       />
-      <p className='text-muted-foreground text-xs'>
-        {t('公式一（账期恒等式）：期初额度+充值入账+邀请所得+被邀请奖励+兑换码+签到+调整+未捕获残差−消费−退款=期末额度；期末额度=账户总资产（余额+佣金池），佣金划转属内部转移、不入账')}
-      </p>
       <p className='text-muted-foreground text-xs'>{props.detail?.refund_note}</p>
     </>
   )

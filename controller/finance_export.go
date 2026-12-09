@@ -52,7 +52,6 @@ var financeCST = time.FixedZone("Asia/Shanghai", 8*3600)
 // 两条口径公式备注（页面与导出共用）：
 // 公式一 = 账期恒等式（期末额度=总资产口径）
 // 公式二 = 钱包勾稽（可用余额与账本的桥）
-const financeNoteIdentity = "公式一（账期恒等式）：期初额度+充值入账+邀请所得+被邀请奖励+兑换码+签到+调整+未捕获残差−消费−退款=期末额度；期末额度=账户总资产（余额+佣金池），佣金划转属内部转移、不入账"
 
 type financeRecharge struct {
 	Id            *int64  `json:"id"`
@@ -616,8 +615,6 @@ func ExportFinance(c *gin.Context) {
 			sumClosing += a.Closing
 		}
 		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, sumInvite, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumConsume, 0.0, sumClosing})
-		r++
-		textRow(sheetAccount, r, []interface{}{"备注：" + financeNoteIdentity})
 		r++
 		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "D": "0.00", "E": "0.00", "F": "0.00", "G": "0.00", "H": "0.0000", "I": "0.0000", "J": "0.0000", "K": "0.00", "L": "0.0000"} {
 			numberStyle(sheetAccount, col, code)
