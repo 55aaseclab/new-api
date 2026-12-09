@@ -467,7 +467,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		detail.Accounts = append(detail.Accounts, financeAccount{
 			UserId: id, Username: u.Username,
 			Opening: financeUsd(float64(before)),
-			Closing: financeUsd(float64(wnow - after)),
+			Closing: financeUsd(float64(closingQuota)),
 			Recharge: financeUsd(float64(s.topup.i)),
 			Invite:   financeUsd(float64(s.invite.i)),
 			AffPend:  financeUsd(float64(u.AffQuota)),
