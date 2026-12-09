@@ -36,7 +36,6 @@ export interface RechargeRow {
 
 // 恒等式：期初 + 充值 + 邀请 + 被邀 + 兑换码 + 签到 + 调整 + 残差 − 消费 − 退款 = 期末
 // residual = 未捕获残差（应≈0，非零代表无记录的变动，如实展示）
-// invite_withdraw / aff_pending 是信息列（累计已提现 / 当前未提现），不入恒等式
 export interface AccountRow {
   user_id: number
   username?: string
@@ -51,9 +50,6 @@ export interface AccountRow {
   consume: number
   refund: number
   closing: number
-  invite_withdraw: number
-  aff_pending: number
-  wallet: number
 }
 
 const money = (v: number | null | undefined, dp = 2) =>
@@ -208,24 +204,6 @@ export function useFinanceAccountColumns(): ColumnDef<AccountRow>[] {
         header: t('期末额度($)'),
         cell: ({ row }) => money(row.original.closing, 4),
         size: 110,
-      },
-      {
-        accessorKey: 'invite_withdraw',
-        header: t('邀请佣金提现到账($)'),
-        cell: ({ row }) => money(row.original.invite_withdraw),
-        size: 130,
-      },
-      {
-        accessorKey: 'aff_pending',
-        header: t('邀请佣金未提现($)'),
-        cell: ({ row }) => money(row.original.aff_pending),
-        size: 130,
-      },
-      {
-        accessorKey: 'wallet',
-        header: t('可用余额(钱包)($)'),
-        cell: ({ row }) => money(row.original.wallet),
-        size: 130,
       },
     ],
     [t]
