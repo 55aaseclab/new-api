@@ -602,7 +602,7 @@ func ExportFinance(c *gin.Context) {
 		r++
 	}
 	if want(sheetAccount) {
-		sumOpening, sumRecharge, sumConsume, sumInvite, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumClosing := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+		sumOpening, sumRecharge, sumConsume, sumInvite, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumClosing := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
 		for _, a := range detail.Accounts {
 			sumOpening += a.Opening
 			sumRecharge += a.Recharge
