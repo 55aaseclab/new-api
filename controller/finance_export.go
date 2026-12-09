@@ -265,14 +265,14 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 		}
 	}
 	var checkinRows []financeGiftRow
-	_ = model.DB.Raw(`SELECT user_id, quota_awarded AS quota, created_at AS t FROM checkins`).Scan(&checkinRows).Error
+	_ = model.DB.Raw(`SELECT user_id, quota_awarded AS quota, created_at AS time_sec FROM checkins`).Scan(&checkinRows).Error
 	for _, g := range checkinRows {
 		if keepUser(g.UserId) {
 			ledgerAdd(&srcOf(g.UserId).checkin, bucket(g.TimeSec), g.Quota)
 		}
 	}
 	var redeemRows []financeGiftRow
-	_ = model.DB.Raw(`SELECT used_user_id AS user_id, quota, redeemed_time AS t FROM redemptions WHERE used_user_id > 0`).Scan(&redeemRows).Error
+	_ = model.DB.Raw(`SELECT used_user_id AS user_id, quota, redeemed_time AS time_sec FROM redemptions WHERE used_user_id > 0`).Scan(&redeemRows).Error
 	for _, g := range redeemRows {
 		if keepUser(g.UserId) {
 			ledgerAdd(&srcOf(g.UserId).redeem, bucket(g.TimeSec), g.Quota)
