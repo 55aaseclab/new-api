@@ -596,8 +596,20 @@ func ExportFinance(c *gin.Context) {
 		textRow(sheetAccount, 1, []interface{}{"内部账户ID", "期初额度($)", "充值入账($)", "邀请所得($)", "被邀请奖励($)", "兑换码($)", "签到($)", "调整($)", "未捕获残差($)", "消费($)", "退款扣回($)", "期末额度($)"})
 	}
 	r = 2
+	amberStyle := -1
+	if st, err := f.NewStyle(&excelize.Style{Font: &excelize.Font{Color: "B45309", Bold: true}}); err == nil {
+		amberStyle = st
+	}
+	hasResidual := false
 	for _, a := range detail.Accounts {
 		textRow(sheetAccount, r, []interface{}{a.UserId, a.Opening, a.Recharge, a.Invite, a.Invitee, a.Redeem, a.Checkin, a.Adjust, a.Residual, a.Consume, a.Refund, a.Closing})
+		if a.Residual != 0 {
+			hasResidual = true
+			if amberStyle >= 0 {
+				cell, _ := excelize.CoordinatesToCellName(9, r)
+				_ = f.SetCellStyle(sheetAccount, cell, cell, amberStyle)
+			}
+		}
 		r++
 	}
 	if want(sheetAccount) {
@@ -615,6 +627,10 @@ func ExportFinance(c *gin.Context) {
 			sumClosing += a.Closing
 		}
 		textRow(sheetAccount, r, []interface{}{"合计", sumOpening, sumRecharge, sumInvite, sumInvitee, sumRedeem, sumCheckin, sumAdjust, sumResidual, sumConsume, 0.0, sumClosing})
+		if hasResidual {
+			r++
+			textRow(sheetAccount, r, []interface{}{"备注：本账期存在未捕获残差，需人工核对账目并补齐"})
+		}
 		r++
 		for col, code := range map[string]string{"B": "0.0000", "C": "0.00", "D": "0.00", "E": "0.00", "F": "0.00", "G": "0.00", "H": "0.0000", "I": "0.0000", "J": "0.0000", "K": "0.00", "L": "0.0000"} {
 			numberStyle(sheetAccount, col, code)

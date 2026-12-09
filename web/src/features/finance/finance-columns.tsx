@@ -184,7 +184,15 @@ export function useFinanceAccountColumns(): ColumnDef<AccountRow>[] {
       {
         accessorKey: 'residual',
         header: t('未捕获残差($)'),
-        cell: ({ row }) => money(row.original.residual, 4),
+        cell: ({ row }) => {
+          const v = row.original.residual
+          if (!v) return money(v, 4)
+          return (
+            <span className='font-medium text-amber-600 dark:text-amber-400'>
+              {money(v, 4)}
+            </span>
+          )
+        },
         size: 110,
       },
       {

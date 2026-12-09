@@ -98,6 +98,7 @@ function AccountsTable(props: { detail: FinanceDetailData | null; busy: boolean 
   const { t } = useTranslation()
   const columns = useFinanceAccountColumns()
   const data = useMemo(() => props.detail?.accounts ?? [], [props.detail])
+  const hasResidual = data.some((a) => a.residual !== 0)
 
   const { table } = useDataTable({
     data,
@@ -119,6 +120,11 @@ function AccountsTable(props: { detail: FinanceDetailData | null; busy: boolean 
         skeletonKeyPrefix='finance-accounts'
         applyHeaderSize
       />
+      {hasResidual && (
+        <p className='text-xs font-medium text-amber-600 dark:text-amber-400'>
+          {t('本账期存在未捕获残差，需人工核对账目并补齐')}
+        </p>
+      )}
       <p className='text-muted-foreground text-xs'>{props.detail?.refund_note}</p>
     </>
   )
