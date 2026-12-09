@@ -253,7 +253,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 
 	// consumption / check-in / redemption
 	var consumeRows []financeConsumeRow
-	_ = model.DB.Raw(`SELECT user_id, created_at, quota FROM logs WHERE type = 2`).Scan(&consumeRows).Error
+	_ = model.DB.Raw(`SELECT user_id, created_at, quota FROM logs WHERE type = 2 AND (token_name IS NULL OR token_name <> 'Model test')`).Scan(&consumeRows).Error
 	for _, r := range consumeRows {
 		if keepUser(r.UserId) {
 			ledgerAdd(&srcOf(r.UserId).consume, bucket(r.CreatedAt), -r.Quota)
