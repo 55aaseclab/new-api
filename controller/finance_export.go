@@ -394,6 +394,10 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 				wxNo = *o.TradeNo
 			}
 		}
+		note := ""
+		if wxNo == "" && payOK {
+			note = "待核对：支付网关侧无对应订单"
+		}
 		amount := float64(t.Amount)
 		uid := t.UserId
 		id := t.Id
@@ -401,11 +405,11 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 			Id: &id, TradeNo: t.TradeNo, WxTradeNo: wxNo, UserId: &uid,
 			PaidAt: financeFmt(paidAt), CreditAt: financeFmt(t.CompleteTime),
 			Money: float64(cents) / 100, Currency: "CNY", Amount: &amount,
-			PaymentMethod: t.PaymentMethod,
+			PaymentMethod: t.PaymentMethod, Note: note,
 		})
 	}
 	if payOK && !selfOnly {
-		// paid orders without a settled top_up row
+		// paid orders without a settled top_up row (kept, flagged)
 		var orphans []*financeOrderRow
 		for _, o := range ordersByTrade {
 			if o.Status == 1 && !tradeSet[o.OutTradeNo] && o.PaidAt != nil && *o.PaidAt >= startSec && *o.PaidAt < endSec {
@@ -418,6 +422,7 @@ func financeAssemble(startSec, endSec int64, startS, endS string, scopeUID int) 
 				TradeNo: o.OutTradeNo, WxTradeNo: *o.TradeNo,
 				PaidAt: financeFmt(*o.PaidAt), Money: float64(*o.MoneyCents) / 100,
 				Currency: "CNY", PaymentMethod: "wxpay",
+				Note: "待核对：网关侧无对应充值记录（可能回调未达）",
 			})
 		}
 	}
