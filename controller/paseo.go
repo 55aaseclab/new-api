@@ -61,8 +61,8 @@ func paseoOrigin(raw string) *url.URL {
 	if origin.Scheme == "https" {
 		return origin
 	}
-	host := origin.Hostname()
-	if origin.Scheme == "http" && (host == "localhost" || net.ParseIP(host).IsLoopback()) {
+	host := strings.ToLower(origin.Hostname())
+	if origin.Scheme == "http" && (host == "localhost" || strings.HasSuffix(host, ".localhost") || net.ParseIP(host).IsLoopback()) {
 		return origin
 	}
 	return nil

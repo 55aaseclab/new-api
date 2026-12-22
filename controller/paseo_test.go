@@ -167,4 +167,16 @@ func TestPaseoLaunchURLPolicy(t *testing.T) {
 	t.Setenv("MT_PASEO_BRIDGE_URL", "http://bridge.example.test")
 	_, enabled = paseoConfiguration()
 	assert.False(t, enabled)
+
+	t.Setenv("MT_PASEO_BRIDGE_URL", "http://bridge.paseo.localhost:8765")
+	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "http://workspaces.paseo.localhost:8765")
+	config, enabled = paseoConfiguration()
+	require.True(t, enabled)
+	const sameSiteHost = "http://p-0123456789abcdef01234567.workspaces.paseo.localhost:8765"
+	assert.True(t, config.acceptsLaunchURL(sameSiteHost+"/__paseo/launch#"+ticket))
+	assert.False(t, config.acceptsLaunchURL(validHost+"/__paseo/launch#"+ticket))
+
+	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "http://workspaces.paseo.localhost.example.test:8765")
+	_, enabled = paseoConfiguration()
+	assert.False(t, enabled)
 }
