@@ -27,6 +27,13 @@ export type ChatPreset = {
   type: ChatLinkType
 }
 
+export const PASEO_CHAT_PRESET: ChatPreset = {
+  id: 'paseo',
+  name: 'Paseo',
+  url: '',
+  type: 'web',
+}
+
 export type RawChatConfig =
   | string
   | Record<string, unknown>

@@ -44,10 +44,12 @@ import {
 import { fetchActiveChatKey } from '@/features/chat/hooks/use-active-chat-key'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import {
+  PASEO_CHAT_PRESET,
   chatLinkRequiresApiKey,
   resolveChatUrl,
   type ChatPreset,
 } from '@/features/chat/lib/chat-links'
+import { useStatus } from '@/hooks/use-status'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { normalizeHref } from '../lib/url-utils'
@@ -161,15 +163,18 @@ function DropdownPresetItem({
 export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
   const { t } = useTranslation()
   const { chatPresets, serverAddress } = useChatPresets()
+  const { status } = useStatus()
+  const paseoEnabled = status?.paseo_enabled === true
   const { state, isMobile, setOpenMobile } = useSidebar()
   const href = useLocation({ select: (location) => location.href })
   const [loadingPresetId, setLoadingPresetId] = useState<string | null>(null)
   const loadingPresetIdRef = useRef<string | null>(null)
 
-  const visiblePresets = useMemo(
-    () => chatPresets.filter((preset) => preset.type !== 'fluent'),
-    [chatPresets]
-  )
+  const visiblePresets = useMemo(() => {
+    const presets = chatPresets.filter((preset) => preset.type !== 'fluent')
+    if (paseoEnabled) presets.unshift(PASEO_CHAT_PRESET)
+    return presets
+  }, [chatPresets, paseoEnabled])
 
   const handleOpenExternal = useCallback(
     async (preset: ChatPreset) => {
