@@ -30,7 +30,11 @@ import { StatusBadge, type StatusVariant } from '@/components/status-badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatBytes, formatTimestampRelative } from '@/lib/format'
+import {
+  formatBytes,
+  formatTimestampRelative,
+  formatTimestampToDate,
+} from '@/lib/format'
 
 import { workspaceContainerMetrics } from './workspace-container-metrics'
 import type { WorkspaceContainer } from './workspace-containers'
@@ -44,6 +48,7 @@ export type Workspace = {
   containers?: WorkspaceContainer[] | null
   storage_limit?: string | null
   storage_used_bytes?: number | null
+  storage_sampled_at?: number | null
 }
 
 export function canStopWorkspace(workspace: Workspace) {
@@ -219,7 +224,8 @@ export function useWorkspaceColumns(
         id: 'storage',
         header: t('Shared workspace storage usage / limit'),
         cell: ({ row }) => {
-          const { storage_limit, storage_used_bytes } = row.original
+          const { storage_limit, storage_used_bytes, storage_sampled_at } =
+            row.original
           const unavailable = t('Unavailable')
           const usage =
             storage_used_bytes == null
@@ -228,7 +234,24 @@ export function useWorkspaceColumns(
           if (storage_limit == null && storage_used_bytes == null) {
             return unavailable
           }
-          return `${usage} / ${storage_limit ?? unavailable}`
+          const summary = `${usage} / ${storage_limit ?? unavailable}`
+          if (
+            storage_used_bytes == null ||
+            storage_sampled_at == null ||
+            storage_sampled_at <= 0
+          ) {
+            return summary
+          }
+          return (
+            <div>
+              <div>{summary}</div>
+              <div className='text-muted-foreground text-xs'>
+                {t('Last measured {{time}}', {
+                  time: formatTimestampToDate(storage_sampled_at),
+                })}
+              </div>
+            </div>
+          )
         },
         enableSorting: false,
         enableGlobalFilter: false,

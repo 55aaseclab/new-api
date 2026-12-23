@@ -84,7 +84,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		}
 		if r.URL.Path == "/internal/admin/workspaces" {
 			assert.Equal(t, http.MethodGet, r.Method)
-			w.Write([]byte(`{"workspaces":[{"id":"p-0123456789abcdef01234567","user_id":"2","state":"ready","started_at":91,"last_active_at":121,"containers":[{"name":"paseo","state":"running","cpu_limit":"500m","memory_used_bytes":255,"password":"internal-only"},{"name":"provider-executor","state":"waiting","last_exit_reason":"OOMKilled"}],"storage_limit":"5Gi","storage_used_bytes":42,"remainingSeconds":60,"api_key":"unexpected-credential-from-upstream"}],"limits":{"maxRunning":2,"maxWorkspaces":8}}`))
+			w.Write([]byte(`{"workspaces":[{"id":"p-0123456789abcdef01234567","user_id":"2","state":"ready","started_at":91,"last_active_at":121,"containers":[{"name":"paseo","state":"running","cpu_limit":"500m","memory_used_bytes":255,"password":"internal-only"},{"name":"provider-executor","state":"waiting","last_exit_reason":"OOMKilled"}],"storage_limit":"5Gi","storage_used_bytes":42,"remainingSeconds":60,"api_key":"unexpected-credential-from-upstream"},{"id":"p-fedcba9876543210fedcba98","user_id":"10","state":"stopped","storage_used_bytes":0,"storage_sampled_at":1797980400}],"limits":{"maxRunning":2,"maxWorkspaces":8}}`))
 			return
 		}
 		assert.Equal(t, http.MethodPost, r.Method)
@@ -206,6 +206,16 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			assert.Contains(t, recorder.Body.String(), `"cpu_limit":"500m"`)
 			assert.Contains(t, recorder.Body.String(), `"memory_used_bytes":255`)
 			assert.Contains(t, recorder.Body.String(), `"storage_used_bytes":42`)
+			var inventory struct {
+				Data struct {
+					Workspaces []map[string]any `json:"workspaces"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.UnmarshalJsonStr(recorder.Body.String(), &inventory))
+			require.Len(t, inventory.Data.Workspaces, 2)
+			assert.NotContains(t, inventory.Data.Workspaces[0], "storage_sampled_at")
+			assert.EqualValues(t, 0, inventory.Data.Workspaces[1]["storage_used_bytes"])
+			assert.EqualValues(t, 1797980400, inventory.Data.Workspaces[1]["storage_sampled_at"])
 			assert.NotContains(t, recorder.Body.String(), "internal-only")
 			assert.NotContains(t, recorder.Body.String(), "remainingSeconds")
 			assert.NotContains(t, recorder.Body.String(), "limits")

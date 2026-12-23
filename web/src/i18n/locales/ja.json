@@ -18,6 +18,7 @@
     "Ephemeral storage limit": "一時ストレージ上限",
     "Last exit reason": "前回の終了理由",
     "Shared workspace storage usage / limit": "共有ワークスペースのストレージ使用量 / 上限",
+    "Last measured {{time}}": "前回の測定 {{time}}",
     "Workspace ID": "ワークスペース ID",
     "No workspaces yet.": "ワークスペースはまだありません。",
     "Stop workspace": "ワークスペースを停止",

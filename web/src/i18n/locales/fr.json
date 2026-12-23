@@ -18,6 +18,7 @@
     "Ephemeral storage limit": "Limite de stockage éphémère",
     "Last exit reason": "Dernière raison de sortie",
     "Shared workspace storage usage / limit": "Utilisation / limite du stockage partagé",
+    "Last measured {{time}}": "Dernière mesure le {{time}}",
     "Workspace ID": "ID de l’espace de travail",
     "No workspaces yet.": "Aucun espace de travail.",
     "Stop workspace": "Arrêter l’espace de travail",

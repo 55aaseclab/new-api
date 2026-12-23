@@ -18,6 +18,7 @@
     "Ephemeral storage limit": "Лимит временного хранилища",
     "Last exit reason": "Причина последнего завершения",
     "Shared workspace storage usage / limit": "Использование / лимит общего хранилища",
+    "Last measured {{time}}": "Последнее измерение {{time}}",
     "Workspace ID": "ID рабочего пространства",
     "No workspaces yet.": "Рабочих пространств пока нет.",
     "Stop workspace": "Остановить рабочее пространство",

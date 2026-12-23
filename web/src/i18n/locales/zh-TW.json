@@ -18,6 +18,7 @@
     "Ephemeral storage limit": "暫存空間上限",
     "Last exit reason": "上次退出原因",
     "Shared workspace storage usage / limit": "共用工作區儲存用量 / 上限",
+    "Last measured {{time}}": "上次測量 {{time}}",
     "Workspace ID": "工作區 ID",
     "No workspaces yet.": "目前沒有工作區。",
     "Stop workspace": "停止工作區",

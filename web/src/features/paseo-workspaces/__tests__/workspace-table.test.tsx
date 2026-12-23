@@ -28,6 +28,8 @@ import {
 } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { formatTimestampToDate } from '@/lib/format'
+
 import { PaseoWorkspaces } from '..'
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
@@ -388,6 +390,53 @@ it('shows independent container states and only reports shared storage once', as
   expect(within(executor).getByText('CrashLoopBackOff')).toBeTruthy()
   expect(within(executor).getByRole('cell', { name: '3' })).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('labels cached storage measurements and preserves a measured zero', async () => {
+  const cachedID = 'p-0123456789abcdef01234567'
+  const liveID = 'p-1123456789abcdef01234567'
+  const sampledAt = 1797980400
+  mocks.get.mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        workspaces: [
+          {
+            id: cachedID,
+            user_id: '10',
+            state: 'stopped',
+            storage_limit: '5Gi',
+            storage_used_bytes: 0,
+            storage_sampled_at: sampledAt,
+            containers: [{ name: 'paseo', state: 'stopped' }],
+          },
+          {
+            id: liveID,
+            user_id: '11',
+            state: 'ready',
+            storage_limit: '5Gi',
+            storage_used_bytes: 100_000_000,
+            containers: [{ name: 'paseo', state: 'running' }],
+          },
+        ],
+      },
+    },
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PaseoWorkspaces />
+    </QueryClientProvider>
+  )
+
+  const cached = await screen.findByRole('row', { name: new RegExp(cachedID) })
+  const live = await screen.findByRole('row', { name: new RegExp(liveID) })
+  expect(
+    within(cached).getByRole('cell', {
+      name: `0 B / 5Gi Last measured ${formatTimestampToDate(sampledAt)}`,
+    })
+  ).toBeTruthy()
+  expect(within(live).getByRole('cell', { name: '100 MB / 5Gi' })).toBeTruthy()
+  expect(within(live).queryByText(/Last measured/)).toBeNull()
 })
 
 it('labels missing and empty container observations without assuming that a container has stopped', async () => {

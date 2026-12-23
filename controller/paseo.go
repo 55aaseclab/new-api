@@ -214,6 +214,7 @@ type paseoWorkspace struct {
 	Containers       []paseoContainer `json:"containers"`
 	StorageLimit     *string          `json:"storage_limit"`
 	StorageUsedBytes *int64           `json:"storage_used_bytes"`
+	StorageSampledAt *int64           `json:"storage_sampled_at,omitempty"`
 }
 
 type paseoAdminWorkspaces struct {

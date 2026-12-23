@@ -18,6 +18,7 @@
     "Ephemeral storage limit": "Giới hạn lưu trữ tạm thời",
     "Last exit reason": "Lý do thoát lần trước",
     "Shared workspace storage usage / limit": "Mức dùng / giới hạn lưu trữ dùng chung",
+    "Last measured {{time}}": "Đo lần cuối lúc {{time}}",
     "Workspace ID": "ID không gian làm việc",
     "No workspaces yet.": "Chưa có không gian làm việc.",
     "Stop workspace": "Dừng không gian làm việc",
