@@ -211,6 +211,8 @@ type paseoWorkspace struct {
 	ID               string           `json:"id"`
 	UserID           string           `json:"user_id"`
 	State            string           `json:"state"`
+	NodeName         *string          `json:"node_name,omitempty"`
+	PodIP            *string          `json:"pod_ip,omitempty"`
 	StartedAt        *int64           `json:"started_at"`
 	LastActiveAt     *int64           `json:"last_active_at"`
 	Containers       []paseoContainer `json:"containers"`

@@ -125,6 +125,8 @@ it('shows the ordinary user a read-only workspace inventory', async () => {
           {
             id: workspaceId,
             state: 'ready',
+            node_name: 'worker-01',
+            pod_ip: '192.0.2.10',
             storage_limit: '5Gi',
             storage_used_bytes: 100_000_000,
             containers: [
@@ -151,6 +153,8 @@ it('shows the ordinary user a read-only workspace inventory', async () => {
   expect(client.getQueryData(['paseo-workspaces', 2, ROLE.USER])).toEqual([
     expect.objectContaining({ id: workspaceId }),
   ])
+  expect(within(row).getByRole('cell', { name: 'worker-01' })).toBeTruthy()
+  expect(within(row).getByRole('cell', { name: '192.0.2.10' })).toBeTruthy()
   expect(
     within(row).getByRole('cell', { name: 'Unavailable / 500m' })
   ).toBeTruthy()
@@ -387,6 +391,8 @@ it('shows independent container states and only reports shared storage once', as
             id,
             user_id: '10',
             state: 'ready',
+            node_name: 'worker-01',
+            pod_ip: '2001:db8::10',
             storage_limit: '5Gi',
             storage_used_bytes: 100_000_000,
             containers: [
@@ -430,6 +436,8 @@ it('shows independent container states and only reports shared storage once', as
   const table = screen.getByRole('table')
   const columns = within(table).getAllByRole('columnheader')
   for (const label of [
+    'Node Name',
+    'Pod IP',
     'CPU usage / limit',
     'Memory usage / limit',
     'Restart count',
@@ -446,6 +454,13 @@ it('shows independent container states and only reports shared storage once', as
     })
   ).toBeNull()
   expect(row).not.toBe(executor)
+  for (const name of ['worker-01', '2001:db8::10']) {
+    expect(within(row).getByRole('cell', { name })).toHaveAttribute(
+      'rowspan',
+      '2'
+    )
+    expect(within(executor).queryByRole('cell', { name })).toBeNull()
+  }
   expect(within(row).getByRole('cell', { name: '120m / 500m' })).toBeTruthy()
   expect(within(row).getByRole('cell', { name: '200 MB / 1Gi' })).toBeTruthy()
   expect(
@@ -464,6 +479,45 @@ it('shows independent container states and only reports shared storage once', as
   expect(within(executor).getByText('CrashLoopBackOff')).toBeTruthy()
   expect(within(executor).getByRole('cell', { name: '3' })).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('uses placeholders when pod placement is unavailable or the workspace has stopped', async () => {
+  const starting = 'p-0123456789abcdef01234567'
+  const stopped = 'p-1123456789abcdef01234567'
+  mocks.get.mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        workspaces: [
+          { id: starting, user_id: '10', state: 'starting', pod_ip: null },
+          {
+            id: stopped,
+            user_id: '10',
+            state: 'stopped',
+            node_name: 'worker-01',
+            pod_ip: '192.0.2.10',
+          },
+        ],
+      },
+    },
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PaseoWorkspaces />
+    </QueryClientProvider>
+  )
+
+  for (const id of [starting, stopped]) {
+    const row = await screen.findByRole('row', { name: new RegExp(id) })
+    expect(row.querySelector('[data-column-id="node_name"]')).toHaveTextContent(
+      'Unavailable'
+    )
+    expect(row.querySelector('[data-column-id="pod_ip"]')).toHaveTextContent(
+      'Unavailable'
+    )
+  }
+  expect(screen.queryByText('worker-01')).toBeNull()
+  expect(screen.queryByText('192.0.2.10')).toBeNull()
 })
 
 it('labels cached storage measurements and preserves a measured zero', async () => {

@@ -90,6 +90,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 				"workspaces": [
 					{
 						"id": "p-0123456789abcdef01234567", "user_id": "2", "state": "ready",
+						"node_name": "worker-01", "pod_ip": "192.0.2.10",
 						"started_at": 91, "last_active_at": 121,
 						"containers": [
 							{
@@ -245,6 +246,10 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			}
 			require.NoError(t, common.UnmarshalJsonStr(recorder.Body.String(), &inventory))
 			require.Len(t, inventory.Data.Workspaces, 2)
+			assert.Equal(t, "worker-01", inventory.Data.Workspaces[0]["node_name"])
+			assert.Equal(t, "192.0.2.10", inventory.Data.Workspaces[0]["pod_ip"])
+			assert.NotContains(t, inventory.Data.Workspaces[1], "node_name")
+			assert.NotContains(t, inventory.Data.Workspaces[1], "pod_ip")
 			assert.NotContains(t, inventory.Data.Workspaces[0], "storage_sampled_at")
 			assert.EqualValues(t, 0, inventory.Data.Workspaces[1]["storage_used_bytes"])
 			assert.EqualValues(t, 1797980400, inventory.Data.Workspaces[1]["storage_sampled_at"])
@@ -294,6 +299,14 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 					owners = append(owners, workspace.UserID)
 				}
 				assert.Equal(t, tc.owners, owners)
+				if tc.query == "user_id="+userIDs[1] {
+					assert.Contains(t, recorder.Body.String(), `"node_name":"worker-01"`)
+					assert.Contains(t, recorder.Body.String(), `"pod_ip":"192.0.2.10"`)
+				}
+				if len(tc.owners) == 0 {
+					assert.NotContains(t, recorder.Body.String(), "worker-01")
+					assert.NotContains(t, recorder.Body.String(), "192.0.2.10")
+				}
 			}
 		})
 	}

@@ -11,6 +11,7 @@
     "Container status unavailable": "Chưa có trạng thái container",
     "Executor container": "Container thực thi",
     "Container details": "Chi tiết container",
+    "Pod IP": "Địa chỉ IP của pod",
     "Readiness": "Mức độ sẵn sàng",
     "Restart count": "Số lần khởi động lại",
     "CPU usage / limit": "Mức dùng / giới hạn CPU",

@@ -11,6 +11,7 @@
     "Container status unavailable": "État des conteneurs indisponible",
     "Executor container": "Conteneur d’exécution",
     "Container details": "Détails des conteneurs",
+    "Pod IP": "Adresse IP du pod",
     "Readiness": "Disponibilité",
     "Restart count": "Nombre de redémarrages",
     "CPU usage / limit": "Utilisation / limite CPU",

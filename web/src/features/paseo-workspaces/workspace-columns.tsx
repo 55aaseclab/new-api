@@ -43,6 +43,8 @@ export type Workspace = {
   id: string
   user_id: string
   state: 'starting' | 'ready' | 'stopping' | 'stopped' | 'failed'
+  node_name?: string | null
+  pod_ip?: string | null
   started_at?: number | null
   last_active_at?: number | null
   containers?: WorkspaceContainer[] | null
@@ -174,6 +176,29 @@ export function useWorkspaceColumns(
         enableGlobalFilter: false,
         meta: { mobileBadge: true },
       },
+      ...(
+        [
+          { id: 'node_name', header: t('Node Name') },
+          { id: 'pod_ip', header: t('Pod IP') },
+        ] as const
+      ).map<ColumnDef<Workspace, unknown>>(({ id, header }) => ({
+        id,
+        accessorFn: (workspace) =>
+          workspace.state === 'stopped'
+            ? undefined
+            : workspace[id] || undefined,
+        header,
+        cell: ({ getValue }) => {
+          const value = getValue<string | undefined>()
+          return value ? (
+            <TruncatedCell className='font-mono'>{value}</TruncatedCell>
+          ) : (
+            t('Unavailable')
+          )
+        },
+        sortUndefined: 'last',
+        enableGlobalFilter: false,
+      })),
       {
         id: 'started_at',
         accessorFn: runningSince,

@@ -11,6 +11,7 @@
     "Container status unavailable": "容器狀態未回報",
     "Executor container": "執行容器",
     "Container details": "容器詳細資料",
+    "Pod IP": "Pod IP",
     "Readiness": "就緒狀態",
     "Restart count": "重新啟動次數",
     "CPU usage / limit": "CPU 用量 / 上限",
