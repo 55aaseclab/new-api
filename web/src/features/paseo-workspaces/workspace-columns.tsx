@@ -210,7 +210,6 @@ export function useWorkspaceColumns(
         header: t('Containers'),
         cell: ({ row }) => (
           <WorkspaceContainers
-            workspaceId={row.original.id}
             containers={row.original.containers}
             storageLimit={row.original.storage_limit}
             storageUsedBytes={row.original.storage_used_bytes}
@@ -218,6 +217,7 @@ export function useWorkspaceColumns(
         ),
         enableSorting: false,
         enableGlobalFilter: false,
+        meta: { mobileFullWidth: true },
       },
       {
         id: 'actions',

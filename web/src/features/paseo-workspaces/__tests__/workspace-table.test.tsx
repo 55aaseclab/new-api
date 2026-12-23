@@ -350,24 +350,17 @@ it('shows independent container states and only reports shared storage once', as
   const row = await screen.findByRole('row', { name: new RegExp(id) })
   expect(within(row).getByText('Executor container')).toBeTruthy()
   expect(within(row).getByText('Restarting')).toBeTruthy()
-  fireEvent.click(
-    within(row).getByRole('button', { name: 'Container details' })
-  )
-
-  const details = await screen.findByRole('dialog', {
-    name: 'Container details',
-  })
-  expect(within(details).getByText('120m / 500m')).toBeTruthy()
-  expect(within(details).getByText('200 MB / 1Gi')).toBeTruthy()
-  expect(within(details).getByText('100 MB / 5Gi')).toBeTruthy()
-  expect(within(details).getAllByText('Ephemeral storage limit')).toHaveLength(
-    2
-  )
-  expect(within(details).getByText('OOMKilled')).toBeTruthy()
-  expect(within(details).getByText('Not ready')).toBeTruthy()
+  expect(within(row).getByText('120m / 500m')).toBeTruthy()
+  expect(within(row).getByText('200 MB / 1Gi')).toBeTruthy()
+  expect(within(row).getAllByText('100 MB / 5Gi')).toHaveLength(1)
+  expect(within(row).getByText('OOMKilled')).toBeTruthy()
+  expect(within(row).getByText('CrashLoopBackOff')).toBeTruthy()
+  expect(within(row).getAllByText('Ephemeral storage limit')).toHaveLength(1)
+  expect(within(row).getAllByText('Unavailable / Unavailable')).toHaveLength(2)
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(
-    within(details).getAllByText('Unavailable / Unavailable')
-  ).toHaveLength(2)
+    within(row).queryByRole('button', { name: 'Container details' })
+  ).toBeNull()
 })
 
 it('labels missing and empty container observations without assuming that a container has stopped', async () => {
@@ -398,7 +391,7 @@ it('labels missing and empty container observations without assuming that a cont
   expect(screen.queryByRole('button', { name: 'Container details' })).toBeNull()
 })
 
-it('opens container details from a mobile workspace card', async () => {
+it('shows container data directly on a mobile workspace card', async () => {
   const matchMedia = window.matchMedia
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
     const result = matchMedia(query)
@@ -433,9 +426,6 @@ it('opens container details from a mobile workspace card', async () => {
 
   expect(await screen.findByText('Executor container')).toBeTruthy()
   expect(screen.queryByRole('table')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Container details' }))
-  const details = await screen.findByRole('dialog', {
-    name: 'Container details',
-  })
-  expect(within(details).getByText('Unavailable / 5Gi')).toBeTruthy()
+  expect(screen.getByText('Unavailable / 5Gi')).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
 })

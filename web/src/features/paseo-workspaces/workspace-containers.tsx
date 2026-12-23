@@ -19,9 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 
-import { Dialog } from '@/components/dialog'
 import { StatusBadge, type StatusVariant } from '@/components/status-badge'
-import { Button } from '@/components/ui/button'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatBytes, formatNumber, formatTimestampToDate } from '@/lib/format'
 
@@ -74,7 +72,6 @@ function containerDisplayState(
 }
 
 type WorkspaceContainersProps = {
-  workspaceId: string
   containers?: WorkspaceContainer[] | null
   storageLimit?: string | null
   storageUsedBytes?: number | null
@@ -86,99 +83,79 @@ export function WorkspaceContainers(props: WorkspaceContainersProps) {
   const unavailable = t('Unavailable')
   const hasStorage =
     props.storageLimit != null || props.storageUsedBytes != null
-  if (!props.containers?.length && !hasStorage) {
-    return (
-      <span className='text-muted-foreground whitespace-normal'>
-        {t('Container status unavailable')}
-      </span>
-    )
-  }
-
-  const entries = [
-    { name: 'paseo', label: 'Paseo' },
-    { name: 'provider-executor', label: t('Executor container') },
-  ].map((entry) => {
-    const container = props.containers?.find((item) => item.name === entry.name)
-    return { ...entry, container, status: containerDisplayState(container, t) }
-  })
 
   return (
-    <div className='flex flex-col items-start gap-0.5'>
-      {entries.map(({ name, label, status }) => (
-        <div key={name} className='flex flex-wrap items-center gap-x-1.5'>
-          <span>{label}</span>
-          <StatusBadge
-            label={status.label}
-            variant={status.variant}
-            copyable={false}
-          />
-        </div>
-      ))}
-      <Dialog
-        title={t('Container details')}
-        description={
-          <span className='font-mono break-all'>{props.workspaceId}</span>
-        }
-        trigger={
-          <Button variant='ghost' size='xs' className='-ms-1.5 h-6'>
-            {t('Container details')}
-          </Button>
-        }
-      >
-        <div className='grid gap-3 sm:grid-cols-2'>
-          {entries.map(({ name, label, container, status }) => {
-            const cpu = container?.cpu_usage_millicores
-            const memory = container?.memory_used_bytes
-            let readiness = unavailable
-            if (container?.ready != null) {
-              readiness = container.ready ? t('Ready') : t('Not ready')
-            }
+    <div className='max-w-lg min-w-0 space-y-2 whitespace-normal sm:min-w-64'>
+      {props.containers?.length ? (
+        <div className='divide-y'>
+          {props.containers.map((container) => {
+            const label =
+              container.name === 'paseo' ? 'Paseo' : t('Executor container')
+            const status = containerDisplayState(container, t)
+            const cpu = container.cpu_usage_millicores
+            const memory = container.memory_used_bytes
+            const readiness = container.ready ? t('Ready') : t('Not ready')
             return (
-              <section key={name} className='min-w-0 rounded-lg border p-3'>
-                <div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
-                  <h3 className='text-sm font-medium'>{label}</h3>
+              <section
+                key={container.name}
+                aria-label={label}
+                className='space-y-1 py-2 first:pt-0 last:pb-0'
+              >
+                <div className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+                  <span>{label}</span>
                   <StatusBadge
                     label={status.label}
                     variant={status.variant}
                     copyable={false}
                   />
                 </div>
-                <dl className='[&_dt]:text-muted-foreground grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm [&_dd]:break-words'>
-                  <dt>{t('Readiness')}</dt>
-                  <dd>{readiness}</dd>
-                  <dt>{t('Restart count')}</dt>
-                  <dd>
-                    {container?.restart_count == null
-                      ? unavailable
-                      : formatNumber(container.restart_count, locale)}
-                  </dd>
-                  <dt>{t('Started')}</dt>
-                  <dd>
-                    {container?.started_at
-                      ? formatTimestampToDate(container.started_at)
-                      : unavailable}
-                  </dd>
+                <dl
+                  className='[&_dt]:text-muted-foreground grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs [&_dd]:wrap-anywhere'
+                  data-table-text='secondary'
+                >
                   <dt>{t('CPU usage / limit')}</dt>
                   <dd>
                     {cpu == null
                       ? unavailable
                       : `${formatNumber(cpu, locale)}m`}{' '}
-                    / {container?.cpu_limit ?? unavailable}
+                    / {container.cpu_limit ?? unavailable}
                   </dd>
                   <dt>{t('Memory usage / limit')}</dt>
                   <dd>
                     {memory == null ? unavailable : formatBytes(memory, locale)}{' '}
-                    / {container?.memory_limit ?? unavailable}
+                    / {container.memory_limit ?? unavailable}
                   </dd>
-                  <dt>{t('Ephemeral storage limit')}</dt>
-                  <dd>{container?.ephemeral_storage_limit ?? unavailable}</dd>
-                  {container?.reason && (
+                  {container.ephemeral_storage_limit && (
+                    <>
+                      <dt>{t('Ephemeral storage limit')}</dt>
+                      <dd>{container.ephemeral_storage_limit}</dd>
+                    </>
+                  )}
+                  {container.ready != null && (
+                    <>
+                      <dt>{t('Readiness')}</dt>
+                      <dd>{readiness}</dd>
+                    </>
+                  )}
+                  {container.restart_count != null && (
+                    <>
+                      <dt>{t('Restart count')}</dt>
+                      <dd>{formatNumber(container.restart_count, locale)}</dd>
+                    </>
+                  )}
+                  {container.started_at && (
+                    <>
+                      <dt>{t('Started')}</dt>
+                      <dd>{formatTimestampToDate(container.started_at)}</dd>
+                    </>
+                  )}
+                  {container.reason && (
                     <>
                       <dt>{t('Reason')}</dt>
                       <dd>{container.reason}</dd>
                     </>
                   )}
-                  {container?.last_exit_reason && (
+                  {container.last_exit_reason && (
                     <>
                       <dt>{t('Last exit reason')}</dt>
                       <dd>{container.last_exit_reason}</dd>
@@ -188,21 +165,28 @@ export function WorkspaceContainers(props: WorkspaceContainersProps) {
               </section>
             )
           })}
-          <section className='rounded-lg border p-3 sm:col-span-2'>
-            <dl className='flex flex-wrap items-center justify-between gap-2 text-sm'>
-              <dt className='text-muted-foreground'>
-                {t('Shared workspace storage usage / limit')}
-              </dt>
-              <dd>
-                {props.storageUsedBytes == null
-                  ? unavailable
-                  : formatBytes(props.storageUsedBytes, locale)}{' '}
-                / {props.storageLimit ?? unavailable}
-              </dd>
-            </dl>
-          </section>
         </div>
-      </Dialog>
+      ) : (
+        <span className='text-muted-foreground'>
+          {t('Container status unavailable')}
+        </span>
+      )}
+      {hasStorage && (
+        <dl
+          className='flex flex-wrap items-baseline gap-x-2 gap-y-1 border-t pt-2 text-xs'
+          data-table-text='secondary'
+        >
+          <dt className='text-muted-foreground'>
+            {t('Shared workspace storage usage / limit')}
+          </dt>
+          <dd>
+            {props.storageUsedBytes == null
+              ? unavailable
+              : formatBytes(props.storageUsedBytes, locale)}{' '}
+            / {props.storageLimit ?? unavailable}
+          </dd>
+        </dl>
+      )}
     </div>
   )
 }
