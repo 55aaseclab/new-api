@@ -193,18 +193,18 @@ func (config paseoConfig) request(c *gin.Context, method, path string, query url
 }
 
 type paseoContainer struct {
-	Name                  string  `json:"name"`
-	State                 string  `json:"state"`
-	Ready                 *bool   `json:"ready"`
-	RestartCount          *int64  `json:"restart_count"`
-	Reason                *string `json:"reason"`
-	LastExitReason        *string `json:"last_exit_reason"`
-	StartedAt             *int64  `json:"started_at"`
-	CPULimit              *string `json:"cpu_limit"`
-	MemoryLimit           *string `json:"memory_limit"`
-	EphemeralStorageLimit *string `json:"ephemeral_storage_limit"`
-	CPUUsageMillicores    *int64  `json:"cpu_usage_millicores"`
-	MemoryUsedBytes       *int64  `json:"memory_used_bytes"`
+	Name                  string   `json:"name"`
+	State                 string   `json:"state"`
+	Ready                 *bool    `json:"ready"`
+	RestartCount          *int64   `json:"restart_count"`
+	Reason                *string  `json:"reason"`
+	LastExitReason        *string  `json:"last_exit_reason"`
+	StartedAt             *int64   `json:"started_at"`
+	CPULimit              *string  `json:"cpu_limit"`
+	MemoryLimit           *string  `json:"memory_limit"`
+	EphemeralStorageLimit *string  `json:"ephemeral_storage_limit"`
+	CPUUsageMillicores    *float64 `json:"cpu_usage_millicores"`
+	MemoryUsedBytes       *int64   `json:"memory_used_bytes"`
 }
 
 type paseoWorkspace struct {
