@@ -95,16 +95,6 @@ func LaunchPaseo(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Chat preset not found"))
 		return
 	}
-	quota, err := model.GetUserQuota(identity.UserID, true)
-	if err != nil {
-		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
-		return
-	}
-	if quota <= 0 {
-		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("A positive balance is required to open Paseo."))
-		return
-	}
-
 	var input struct {
 		Language string `json:"language"`
 	}
@@ -157,8 +147,6 @@ func LaunchPaseo(c *gin.Context) {
 	switch resp.StatusCode {
 	case http.StatusConflict:
 		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Paseo is stopping. Please try again shortly."))
-	case http.StatusTooManyRequests:
-		common.ApiErrorStatus(c, http.StatusTooManyRequests, common.NewMessage("You have reached a Paseo usage limit."))
 	case http.StatusOK:
 		var launch struct {
 			URL string `json:"url"`
@@ -203,20 +191,13 @@ func (config paseoConfig) request(c *gin.Context, method, path string, body []by
 }
 
 type paseoWorkspace struct {
-	ID               string `json:"id"`
-	UserID           string `json:"user_id"`
-	State            string `json:"state"`
-	RemainingSeconds int64  `json:"remainingSeconds"`
-	StartedAt        *int64 `json:"started_at"`
-	LastActive       int64  `json:"last_active"`
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+	State  string `json:"state"`
 }
 
 type paseoAdminWorkspaces struct {
 	Workspaces []paseoWorkspace `json:"workspaces"`
-	Limits     struct {
-		MaxRunning    int `json:"maxRunning"`
-		MaxWorkspaces int `json:"maxWorkspaces"`
-	} `json:"limits"`
 }
 
 func paseoAdminConfiguration(c *gin.Context) (paseoConfig, bool) {

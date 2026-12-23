@@ -6,6 +6,13 @@ It is an engineering compliance artifact and should be kept with Docker images, 
 Scope: direct dependencies from `go.mod` (including the in-repo `relaykit` and `tokenkit` modules), `web/package.json`, and `electron/package.json`.
 Transitive dependencies should be audited before a final external release.
 
+## Bundled Artwork
+
+The Paseo butterfly mark is bundled from the [Paseo v0.22.2 brand
+assets](https://github.com/getpaseo/paseo/blob/v0.22.2/assets/brand/marks/paseo-green.svg).
+Copyright (c) 2025-present Mohamed Boudra. It is distributed under the
+[Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
 ## Dependency Inventory
 
 | Area     | Scope       | Ecosystem | Dependency                                              | Version                              | License                 |

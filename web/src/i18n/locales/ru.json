@@ -1,11 +1,7 @@
 {
   "translation": {
-    "Paseo Workspaces": "Рабочие пространства Paseo",
-    "Running slots": "Занятые слоты",
-    "Workspace capacity": "Ёмкость рабочих пространств",
     "Workspace ID": "ID рабочего пространства",
-    "Remaining minutes today": "Осталось минут сегодня",
-    "No Paseo workspaces yet.": "Рабочих пространств Paseo пока нет.",
+    "No workspaces yet.": "Рабочих пространств пока нет.",
     "Stop workspace": "Остановить рабочее пространство",
     "Stopping ends current tasks and keeps the workspace files.": "Остановка прервёт текущие задачи. Файлы сохранятся.",
     "Unable to stop workspace.": "Не удалось остановить рабочее пространство.",
@@ -21,9 +17,7 @@
     "1000": "1000",
     "10000": "10000",
     "_copy": "_копировать",
-    "A positive balance is required to open Paseo.": "Для открытия Paseo нужен положительный баланс.",
     "Paseo is stopping. Please try again shortly.": "Paseo завершает работу. Повторите попытку чуть позже.",
-    "You have reached a Paseo usage limit.": "Вы достигли лимита использования Paseo.",
     "，": ", ",
     ", and": ", и",
     "，and ": " и ",

@@ -1,11 +1,7 @@
 {
   "translation": {
-    "Paseo Workspaces": "Espaces de travail Paseo",
-    "Running slots": "Places en cours d’utilisation",
-    "Workspace capacity": "Capacité des espaces de travail",
     "Workspace ID": "ID de l’espace de travail",
-    "Remaining minutes today": "Minutes restantes aujourd’hui",
-    "No Paseo workspaces yet.": "Aucun espace de travail Paseo.",
+    "No workspaces yet.": "Aucun espace de travail.",
     "Stop workspace": "Arrêter l’espace de travail",
     "Stopping ends current tasks and keeps the workspace files.": "L’arrêt met fin aux tâches en cours et conserve les fichiers de l’espace de travail.",
     "Unable to stop workspace.": "Impossible d’arrêter l’espace de travail.",
@@ -21,9 +17,7 @@
     "1000": "1000",
     "10000": "10000",
     "_copy": "_copie",
-    "A positive balance is required to open Paseo.": "Un solde positif est requis pour ouvrir Paseo.",
     "Paseo is stopping. Please try again shortly.": "Paseo est en cours d’arrêt. Réessayez dans un instant.",
-    "You have reached a Paseo usage limit.": "Vous avez atteint une limite d’utilisation de Paseo.",
     "，": ", ",
     ", and": ", et",
     "，and ": " et ",

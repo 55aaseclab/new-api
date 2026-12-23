@@ -22,6 +22,7 @@ import { useMemo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { IconPaseo } from '@/assets/custom/icon-paseo'
 import {
   Collapsible,
   CollapsibleContent,
@@ -87,6 +88,9 @@ function ChatMenuItem({
             />
           }
         >
+          {preset.id === PASEO_CHAT_PRESET.id && (
+            <IconPaseo className='shrink-0' />
+          )}
           <span className='min-w-0 flex-1 truncate whitespace-nowrap'>
             {preset.name}
           </span>
@@ -135,6 +139,9 @@ function DropdownPresetItem({
       <DropdownMenuItem
         render={<Link to='/chat/$chatId' params={{ chatId: preset.id }} />}
       >
+        {preset.id === PASEO_CHAT_PRESET.id && (
+          <IconPaseo className='shrink-0' />
+        )}
         {preset.name}
       </DropdownMenuItem>
     )

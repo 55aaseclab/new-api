@@ -1,11 +1,7 @@
 {
   "translation": {
-    "Paseo Workspaces": "Paseo Workspaces",
-    "Running slots": "Running slots",
-    "Workspace capacity": "Workspace capacity",
     "Workspace ID": "Workspace ID",
-    "Remaining minutes today": "Remaining minutes today",
-    "No Paseo workspaces yet.": "No Paseo workspaces yet.",
+    "No workspaces yet.": "No workspaces yet.",
     "Stop workspace": "Stop workspace",
     "Stopping ends current tasks and keeps the workspace files.": "Stopping ends current tasks and keeps the workspace files.",
     "Unable to stop workspace.": "Unable to stop workspace.",
@@ -21,9 +17,7 @@
     "1000": "1000",
     "10000": "10000",
     "_copy": "_copy",
-    "A positive balance is required to open Paseo.": "A positive balance is required to open Paseo.",
     "Paseo is stopping. Please try again shortly.": "Paseo is stopping. Please try again shortly.",
-    "You have reached a Paseo usage limit.": "You have reached a Paseo usage limit.",
     "，": ", ",
     ", and": ", and",
     "，and ": ", and ",

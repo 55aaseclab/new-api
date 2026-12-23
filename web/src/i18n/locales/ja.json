@@ -1,11 +1,7 @@
 {
   "translation": {
-    "Paseo Workspaces": "Paseo ワークスペース",
-    "Running slots": "実行枠",
-    "Workspace capacity": "ワークスペース容量",
     "Workspace ID": "ワークスペース ID",
-    "Remaining minutes today": "本日の残り時間（分）",
-    "No Paseo workspaces yet.": "Paseo ワークスペースはまだありません。",
+    "No workspaces yet.": "ワークスペースはまだありません。",
     "Stop workspace": "ワークスペースを停止",
     "Stopping ends current tasks and keeps the workspace files.": "停止すると実行中のタスクが終了し、ファイルは保持されます。",
     "Unable to stop workspace.": "ワークスペースを停止できません。",
@@ -21,9 +17,7 @@
     "1000": "1000",
     "10000": "10000",
     "_copy": "_copy",
-    "A positive balance is required to open Paseo.": "Paseo を開くには残高が必要です。",
     "Paseo is stopping. Please try again shortly.": "Paseo は停止処理中です。しばらくしてから再試行してください。",
-    "You have reached a Paseo usage limit.": "Paseo の利用上限に達しました。",
     "，": "、",
     ", and": "、および",
     "，and ": "、",

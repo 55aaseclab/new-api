@@ -1,11 +1,7 @@
 {
   "translation": {
-    "Paseo Workspaces": "Không gian làm việc Paseo",
-    "Running slots": "Suất đang chạy",
-    "Workspace capacity": "Sức chứa không gian làm việc",
     "Workspace ID": "ID không gian làm việc",
-    "Remaining minutes today": "Số phút còn lại hôm nay",
-    "No Paseo workspaces yet.": "Chưa có không gian làm việc Paseo.",
+    "No workspaces yet.": "Chưa có không gian làm việc.",
     "Stop workspace": "Dừng không gian làm việc",
     "Stopping ends current tasks and keeps the workspace files.": "Thao tác dừng kết thúc các tác vụ hiện tại và giữ lại tệp.",
     "Unable to stop workspace.": "Không thể dừng không gian làm việc.",
@@ -21,9 +17,7 @@
     "1000": "1000",
     "10000": "10000",
     "_copy": "_bản sao",
-    "A positive balance is required to open Paseo.": "Bạn cần có số dư dương để mở Paseo.",
     "Paseo is stopping. Please try again shortly.": "Paseo đang dừng. Vui lòng thử lại sau giây lát.",
-    "You have reached a Paseo usage limit.": "Bạn đã đạt giới hạn sử dụng Paseo.",
     "，": ", ",
     ", and": ", và",
     "，and ": " và ",

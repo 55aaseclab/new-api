@@ -28,7 +28,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { PaseoWorkspaces } from '.'
+import { PaseoWorkspaces } from '..'
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
@@ -37,7 +37,10 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (label: string) => label }),
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+})
 
 it('routes a stop only after confirmation and refreshes the inventory', async () => {
   const workspaceID = 'p-0123456789abcdef01234567'
@@ -50,10 +53,8 @@ it('routes a stop only after confirmation and refreshes the inventory', async ()
             id: workspaceID,
             user_id: '2',
             state: 'ready',
-            remainingSeconds: 60,
           },
         ],
-        limits: { maxRunning: 2, maxWorkspaces: 8 },
       },
     },
   })
@@ -68,16 +69,18 @@ it('routes a stop only after confirmation and refreshes the inventory', async ()
   const workspace = await screen.findByRole('row', {
     name: new RegExp(workspaceID),
   })
+  fireEvent.click(within(workspace).getByRole('button', { name: 'Open menu' }))
   fireEvent.click(
-    within(workspace).getByRole('button', { name: 'Stop workspace' })
+    await screen.findByRole('menuitem', { name: 'Stop workspace' })
   )
   const firstDialog = await screen.findByRole('alertdialog')
   fireEvent.click(within(firstDialog).getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   expect(mocks.post).not.toHaveBeenCalled()
 
+  fireEvent.click(within(workspace).getByRole('button', { name: 'Open menu' }))
   fireEvent.click(
-    within(workspace).getByRole('button', { name: 'Stop workspace' })
+    await screen.findByRole('menuitem', { name: 'Stop workspace' })
   )
   const secondDialog = await screen.findByRole('alertdialog')
   fireEvent.click(
@@ -91,4 +94,60 @@ it('routes a stop only after confirmation and refreshes the inventory', async ()
     )
   )
   await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+})
+
+it('shows the workspace empty state in the shared table layout', async () => {
+  mocks.get.mockResolvedValue({
+    data: { success: true, data: { workspaces: [] } },
+  })
+  const client = new QueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <PaseoWorkspaces />
+    </QueryClientProvider>
+  )
+
+  expect(
+    await screen.findByRole('heading', { name: 'Workspaces' })
+  ).toBeTruthy()
+  expect(await screen.findByText('No workspaces yet.')).toBeTruthy()
+  expect(screen.queryByText('Remaining minutes today')).toBeNull()
+})
+
+it('filters the native workspace list by user ID and hides actions for stopped rows', async () => {
+  mocks.get.mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        workspaces: [
+          { id: 'p-0123456789abcdef01234567', user_id: '10', state: 'ready' },
+          {
+            id: 'p-fedcba9876543210fedcba98',
+            user_id: '901',
+            state: 'stopped',
+          },
+        ],
+      },
+    },
+  })
+  const client = new QueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <PaseoWorkspaces />
+    </QueryClientProvider>
+  )
+
+  await screen.findByText('p-0123456789abcdef01234567')
+  fireEvent.change(screen.getByPlaceholderText('Filter...'), {
+    target: { value: '901' },
+  })
+  await waitFor(() =>
+    expect(screen.queryByText('p-0123456789abcdef01234567')).toBeNull()
+  )
+  const stopped = screen.getByRole('row', {
+    name: /p-fedcba9876543210fedcba98/,
+  })
+  expect(
+    within(stopped).queryByRole('button', { name: 'Open menu' })
+  ).toBeNull()
 })

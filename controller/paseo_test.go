@@ -105,8 +105,8 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			w.Write([]byte(`{"url":"https://p-0123456789abcdef01234567.workspaces.example.test/__paseo/launch#` + strings.Repeat("a", 43) + `"}`))
 		case "foreign origin":
 			w.Write([]byte(`{"url":"https://workspaces.example.test.evil.test/__paseo/launch#` + strings.Repeat("a", 43) + `"}`))
-		case "limit":
-			w.WriteHeader(http.StatusTooManyRequests)
+		case "stopping":
+			w.WriteHeader(http.StatusConflict)
 		case "redirect":
 			http.Redirect(w, r, "/should-not-redirect", http.StatusTemporaryRedirect)
 		}
@@ -131,12 +131,12 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	}{
 		{name: "anonymous", expected: http.StatusUnauthorized},
 		{name: "inactive", access: access[3], expected: http.StatusUnauthorized},
-		{name: "zero balance", access: access[2], expected: http.StatusForbidden},
+		{name: "zero balance", access: access[2], action: "success", expected: http.StatusOK, user: userIDs[2]},
 		{name: "first owner", access: access[0], action: "success", expected: http.StatusOK, user: userIDs[0]},
 		{name: "second owner", access: access[1], action: "success", expected: http.StatusOK, user: userIDs[1]},
 		{name: "foreign origin", access: access[0], action: "foreign origin", expected: http.StatusBadGateway, user: userIDs[0]},
 		{name: "redirect", access: access[0], action: "redirect", expected: http.StatusBadGateway, user: userIDs[0]},
-		{name: "limit", access: access[0], action: "limit", expected: http.StatusTooManyRequests, user: userIDs[0]},
+		{name: "stopping", access: access[0], action: "stopping", expected: http.StatusConflict, user: userIDs[0]},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.action != "" {
@@ -178,9 +178,10 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		})
 	}
 	require.NotEqual(t, keys[userIDs[0]], keys[userIDs[1]])
+	require.NotEqual(t, keys[userIDs[0]], keys[userIDs[2]])
 	var count int64
 	require.NoError(t, db.Model(&model.Token{}).Count(&count).Error)
-	assert.EqualValues(t, 2, count)
+	assert.EqualValues(t, 3, count)
 
 	for _, tc := range []struct {
 		token string
@@ -198,6 +199,8 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		if tc.want == http.StatusOK {
 			assert.Contains(t, recorder.Body.String(), "p-0123456789abcdef01234567")
 			assert.NotContains(t, recorder.Body.String(), "unexpected-credential-from-upstream")
+			assert.NotContains(t, recorder.Body.String(), "remainingSeconds")
+			assert.NotContains(t, recorder.Body.String(), "limits")
 		}
 	}
 

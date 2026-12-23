@@ -1,4 +1,3 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -17,74 +16,61 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ColumnDef, ColumnFiltersState } from '@tanstack/react-table'
+import { PowerOff } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import {
+  BadgeCell,
+  DataTablePage,
+  DataTableRowActionMenu,
+  TruncatedCell,
+  useDataTable,
+} from '@/components/data-table'
 import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
-import { LoadingState } from '@/components/loading-state'
-import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { StatusBadge, type StatusVariant } from '@/components/status-badge'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { api } from '@/lib/http-client'
+import { createServerError } from '@/lib/server-error-message'
 
 const apiPath = '/api/paseo/admin/workspaces'
 const workspaceQueryKey = ['paseo-admin-workspaces']
-type WorkspaceState =
-  | 'queued'
-  | 'starting'
-  | 'ready'
-  | 'stopping'
-  | 'stopped'
-  | 'failed'
 
 type Workspace = {
   id: string
   user_id: string
-  state: WorkspaceState
-  remainingSeconds: number
+  state: 'starting' | 'ready' | 'stopping' | 'stopped' | 'failed'
 }
 
-type WorkspaceList = {
-  workspaces: Workspace[]
-  limits: { maxRunning: number; maxWorkspaces: number }
-}
+const emptyWorkspaces: Workspace[] = []
+const columnFilters: ColumnFiltersState = []
 
 export function PaseoWorkspaces() {
   const { t } = useTranslation()
-  const workspaceStates = {
-    queued: t('Queued'),
-    starting: t('Starting'),
-    ready: t('Running'),
-    stopping: t('Stopping'),
-    stopped: t('Stopped'),
-    failed: t('Failed'),
-  } satisfies Record<WorkspaceState, string>
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<Workspace>()
+  const [globalFilter, setGlobalFilter] = useState('')
   const inventory = useQuery({
     queryKey: workspaceQueryKey,
     queryFn: async ({ signal }) => {
       const { data } = await api.get<{
         success: boolean
-        data?: WorkspaceList
+        data?: { workspaces: Workspace[] }
       }>(apiPath, {
         signal,
         skipErrorHandler: true,
       })
       if (!data.success || !data.data) {
-        throw new Error(t('Paseo is unavailable.'))
+        throw createServerError(data, t('Paseo is unavailable.'))
       }
-      return data.data
+      return data.data.workspaces
     },
     refetchInterval: 5000,
+    meta: { errorToast: false },
   })
   const stop = useMutation({
     mutationFn: async (id: string) => {
@@ -95,127 +81,145 @@ export function PaseoWorkspaces() {
           skipErrorHandler: true,
         }
       )
-      if (!data.success) throw new Error(t('Unable to stop workspace.'))
+      if (!data.success) {
+        throw createServerError(data, t('Unable to stop workspace.'))
+      }
     },
     onSuccess: async () => {
       setSelected(undefined)
       await queryClient.invalidateQueries({ queryKey: workspaceQueryKey })
     },
+    meta: { errorToast: false },
   })
-  const opened = inventory.data?.workspaces
-  const occupied = opened?.filter(
-    ({ state }) =>
-      state === 'starting' || state === 'ready' || state === 'stopping'
-  ).length
+  const { reset: resetStop } = stop
+
+  const columns = useMemo<ColumnDef<Workspace, unknown>[]>(() => {
+    const statuses = {
+      starting: { label: t('Starting'), variant: 'info' },
+      ready: { label: t('Running'), variant: 'success' },
+      stopping: { label: t('Stopping'), variant: 'warning' },
+      stopped: { label: t('Stopped'), variant: 'neutral' },
+      failed: { label: t('Failed'), variant: 'danger' },
+    } satisfies Record<
+      Workspace['state'],
+      { label: string; variant: StatusVariant }
+    >
+
+    return [
+      {
+        accessorKey: 'id',
+        header: t('Workspace ID'),
+        cell: ({ row }) => (
+          <TruncatedCell className='font-mono'>{row.original.id}</TruncatedCell>
+        ),
+        enableHiding: false,
+        meta: { mobileTitle: true },
+      },
+      {
+        accessorKey: 'user_id',
+        header: t('User ID'),
+      },
+      {
+        accessorKey: 'state',
+        header: t('Status'),
+        cell: ({ row }) => {
+          const status = statuses[row.original.state]
+          return (
+            <BadgeCell>
+              <StatusBadge
+                label={status?.label ?? t('Unknown')}
+                variant={status?.variant ?? 'neutral'}
+                copyable={false}
+              />
+            </BadgeCell>
+          )
+        },
+        enableGlobalFilter: false,
+        meta: { mobileBadge: true },
+      },
+      {
+        id: 'actions',
+        header: t('Actions'),
+        enableHiding: false,
+        cell: ({ row }) => {
+          const workspace = row.original
+          if (workspace.state !== 'starting' && workspace.state !== 'ready') {
+            return null
+          }
+
+          return (
+            <DataTableRowActionMenu ariaLabel={t('Open menu')}>
+              <DropdownMenuItem
+                variant='destructive'
+                onClick={() => {
+                  resetStop()
+                  setSelected(workspace)
+                }}
+              >
+                <PowerOff aria-hidden='true' />
+                {t('Stop workspace')}
+              </DropdownMenuItem>
+            </DataTableRowActionMenu>
+          )
+        },
+      },
+    ]
+  }, [resetStop, t])
+  const { table } = useDataTable({
+    data: inventory.data ?? emptyWorkspaces,
+    columns,
+    columnFilters,
+    globalFilter,
+    onGlobalFilterChange: setGlobalFilter,
+    globalFilterFn: 'includesString',
+    getRowId: (workspace) => workspace.id,
+    enableRowSelection: false,
+    enableSorting: false,
+  })
 
   return (
-    <SectionPageLayout>
-      <SectionPageLayout.Title>{t('Paseo Workspaces')}</SectionPageLayout.Title>
-      <SectionPageLayout.Content>
-        {inventory.isPending && <LoadingState />}
-        {inventory.isError && (
-          <ErrorState
-            title={t('Paseo is unavailable.')}
-            onRetry={() => void inventory.refetch()}
-          />
-        )}
-        {opened && inventory.data && (
-          <div className='space-y-4'>
-            <div className='flex flex-wrap items-center justify-between gap-3'>
-              <div className='flex flex-wrap gap-x-5 gap-y-1 text-sm'>
-                <span>
-                  {t('Running slots')}{' '}
-                  <strong>
-                    {occupied} / {inventory.data.limits.maxRunning}
-                  </strong>
-                </span>
-                <span>
-                  {t('Workspace capacity')}{' '}
-                  <strong>
-                    {opened.length} / {inventory.data.limits.maxWorkspaces}
-                  </strong>
-                </span>
-              </div>
-              <Button
-                size='sm'
-                variant='outline'
-                onClick={() => void inventory.refetch()}
-              >
-                {t('Refresh')}
-              </Button>
-            </div>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('Workspace ID')}</TableHead>
-                  <TableHead>{t('User ID')}</TableHead>
-                  <TableHead>{t('Status')}</TableHead>
-                  <TableHead>{t('Remaining minutes today')}</TableHead>
-                  <TableHead>{t('Actions')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {opened.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={5}>
-                      {t('No Paseo workspaces yet.')}
-                    </TableCell>
-                  </TableRow>
-                )}
-                {opened.map((workspace) => (
-                  <TableRow key={workspace.id}>
-                    <TableCell className='font-mono'>{workspace.id}</TableCell>
-                    <TableCell>{workspace.user_id}</TableCell>
-                    <TableCell>
-                      {workspaceStates[workspace.state] ?? t('Unknown')}
-                    </TableCell>
-                    <TableCell>
-                      {Math.ceil(workspace.remainingSeconds / 60)}
-                    </TableCell>
-                    <TableCell>
-                      {(workspace.state === 'queued' ||
-                        workspace.state === 'starting' ||
-                        workspace.state === 'ready') && (
-                        <Button
-                          size='sm'
-                          variant='outline'
-                          onClick={() => {
-                            stop.reset()
-                            setSelected(workspace)
-                          }}
-                        >
-                          {t('Stop workspace')}
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-        <ConfirmDialog
-          open={!!selected}
-          onOpenChange={(open) => {
-            if (!open && !stop.isPending) setSelected(undefined)
-          }}
-          title={t('Stop workspace')}
-          desc={t('Stopping ends current tasks and keeps the workspace files.')}
-          confirmText={t('Stop workspace')}
-          destructive
-          isLoading={stop.isPending}
-          handleConfirm={() => {
-            if (selected) stop.mutate(selected.id)
-          }}
-        >
-          {selected && <p className='font-mono text-sm'>{selected.id}</p>}
-          {stop.isError && (
-            <p role='alert' className='text-destructive text-sm'>
-              {t('Unable to stop workspace.')}
-            </p>
+    <>
+      <SectionPageLayout fixedContent>
+        <SectionPageLayout.Title>{t('Workspaces')}</SectionPageLayout.Title>
+        <SectionPageLayout.Content>
+          {inventory.isError ? (
+            <ErrorState
+              title={t('Paseo is unavailable.')}
+              onRetry={() => void inventory.refetch()}
+            />
+          ) : (
+            <DataTablePage
+              table={table}
+              columns={columns}
+              isLoading={inventory.isPending}
+              isFetching={inventory.isFetching}
+              emptyTitle={t('No workspaces yet.')}
+              toolbarProps={{ hideViewOptions: true }}
+            />
           )}
-        </ConfirmDialog>
-      </SectionPageLayout.Content>
-    </SectionPageLayout>
+        </SectionPageLayout.Content>
+      </SectionPageLayout>
+      <ConfirmDialog
+        open={!!selected}
+        onOpenChange={(open) => {
+          if (!open && !stop.isPending) setSelected(undefined)
+        }}
+        title={t('Stop workspace')}
+        desc={t('Stopping ends current tasks and keeps the workspace files.')}
+        confirmText={t('Stop workspace')}
+        destructive
+        isLoading={stop.isPending}
+        handleConfirm={() => {
+          if (selected) stop.mutate(selected.id)
+        }}
+      >
+        {selected && <p className='font-mono text-sm'>{selected.id}</p>}
+        {stop.isError && (
+          <p role='alert' className='text-destructive text-sm'>
+            {t('Unable to stop workspace.')}
+          </p>
+        )}
+      </ConfirmDialog>
+    </>
   )
 }

@@ -1,11 +1,7 @@
 {
   "translation": {
-    "Paseo Workspaces": "Paseo 工作区",
-    "Running slots": "运行名额",
-    "Workspace capacity": "工作区名额",
     "Workspace ID": "工作区 ID",
-    "Remaining minutes today": "今日剩余分钟",
-    "No Paseo workspaces yet.": "暂无 Paseo 工作区。",
+    "No workspaces yet.": "暂无工作区。",
     "Stop workspace": "停止工作区",
     "Stopping ends current tasks and keeps the workspace files.": "停止后，正在运行的任务将结束，工作区文件会保留。",
     "Unable to stop workspace.": "无法停止工作区。",
@@ -21,9 +17,7 @@
     "1000": "1000",
     "10000": "10000",
     "_copy": "_复制",
-    "A positive balance is required to open Paseo.": "请充值后再打开 Paseo。",
     "Paseo is stopping. Please try again shortly.": "Paseo 正在停止，请稍后重试。",
-    "You have reached a Paseo usage limit.": "你已达到 Paseo 使用上限。",
     "，": "，",
     ", and": "，和",
     "，and ": "，并",

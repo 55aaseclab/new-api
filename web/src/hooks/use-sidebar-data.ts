@@ -41,6 +41,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { IconPaseo } from '@/assets/custom/icon-paseo'
 import type {
   NavItem,
   SidebarBadges,
@@ -164,9 +165,9 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           ...(status?.paseo_enabled
             ? [
                 {
-                  title: t('Paseo Workspaces'),
+                  title: t('Workspaces'),
                   url: '/paseo-workspaces' as const,
-                  icon: ServerCog,
+                  icon: IconPaseo,
                 },
               ]
             : []),
