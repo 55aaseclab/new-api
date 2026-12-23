@@ -289,3 +289,153 @@ it('clears selection when refresh reports a selected workspace has stopped', asy
     screen.queryByRole('button', { name: 'Stop selected workspaces' })
   ).toBeNull()
 })
+
+it('shows independent container states and only reports shared storage once', async () => {
+  const id = 'p-0123456789abcdef01234567'
+  const basicContainer = {
+    ready: null,
+    restart_count: null,
+    reason: null,
+    last_exit_reason: null,
+    started_at: null,
+    cpu_limit: null,
+    memory_limit: null,
+    ephemeral_storage_limit: null,
+  }
+  mocks.get.mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        workspaces: [
+          {
+            id,
+            user_id: '10',
+            state: 'ready',
+            storage_limit: '5Gi',
+            storage_used_bytes: 100_000_000,
+            containers: [
+              {
+                ...basicContainer,
+                name: 'paseo',
+                state: 'running',
+                ready: true,
+                restart_count: 0,
+                cpu_usage_millicores: 120,
+                cpu_limit: '500m',
+                memory_limit: '1Gi',
+                memory_used_bytes: 200_000_000,
+              },
+              {
+                ...basicContainer,
+                name: 'provider-executor',
+                state: 'waiting',
+                ready: false,
+                restart_count: 3,
+                reason: 'CrashLoopBackOff',
+                last_exit_reason: 'OOMKilled',
+                ephemeral_storage_limit: '1Gi',
+              },
+            ],
+          },
+        ],
+      },
+    },
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PaseoWorkspaces />
+    </QueryClientProvider>
+  )
+
+  const row = await screen.findByRole('row', { name: new RegExp(id) })
+  expect(within(row).getByText('Executor container')).toBeTruthy()
+  expect(within(row).getByText('Restarting')).toBeTruthy()
+  fireEvent.click(
+    within(row).getByRole('button', { name: 'Container details' })
+  )
+
+  const details = await screen.findByRole('dialog', {
+    name: 'Container details',
+  })
+  expect(within(details).getByText('120m / 500m')).toBeTruthy()
+  expect(within(details).getByText('200 MB / 1Gi')).toBeTruthy()
+  expect(within(details).getByText('100 MB / 5Gi')).toBeTruthy()
+  expect(within(details).getAllByText('Ephemeral storage limit')).toHaveLength(
+    2
+  )
+  expect(within(details).getByText('OOMKilled')).toBeTruthy()
+  expect(within(details).getByText('Not ready')).toBeTruthy()
+  expect(
+    within(details).getAllByText('Unavailable / Unavailable')
+  ).toHaveLength(2)
+})
+
+it('labels missing and empty container observations without assuming that a container has stopped', async () => {
+  mocks.get.mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        workspaces: [
+          { id: 'p-0123456789abcdef01234567', user_id: '10', state: 'ready' },
+          {
+            id: 'p-1123456789abcdef01234567',
+            user_id: '11',
+            state: 'ready',
+            containers: [],
+          },
+        ],
+      },
+    },
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PaseoWorkspaces />
+    </QueryClientProvider>
+  )
+  expect(
+    await screen.findAllByText('Container status unavailable')
+  ).toHaveLength(2)
+  expect(screen.queryByRole('button', { name: 'Container details' })).toBeNull()
+})
+
+it('opens container details from a mobile workspace card', async () => {
+  const matchMedia = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+    const result = matchMedia(query)
+    return query === '(max-width: 640px)'
+      ? { ...result, matches: true }
+      : result
+  })
+  mocks.get.mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        workspaces: [
+          {
+            id: 'p-0123456789abcdef01234567',
+            user_id: '10',
+            state: 'stopped',
+            storage_limit: '5Gi',
+            containers: [
+              { name: 'paseo', state: 'stopped' },
+              { name: 'provider-executor', state: 'stopped' },
+            ],
+          },
+        ],
+      },
+    },
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PaseoWorkspaces />
+    </QueryClientProvider>
+  )
+
+  expect(await screen.findByText('Executor container')).toBeTruthy()
+  expect(screen.queryByRole('table')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Container details' }))
+  const details = await screen.findByRole('dialog', {
+    name: 'Container details',
+  })
+  expect(within(details).getByText('Unavailable / 5Gi')).toBeTruthy()
+})

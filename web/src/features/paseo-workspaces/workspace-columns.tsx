@@ -32,12 +32,20 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatTimestampRelative } from '@/lib/format'
 
+import {
+  WorkspaceContainers,
+  type WorkspaceContainer,
+} from './workspace-containers'
+
 export type Workspace = {
   id: string
   user_id: string
   state: 'starting' | 'ready' | 'stopping' | 'stopped' | 'failed'
   started_at?: number | null
   last_active_at?: number | null
+  containers?: WorkspaceContainer[] | null
+  storage_limit?: string | null
+  storage_used_bytes?: number | null
 }
 
 export function canStopWorkspace(workspace: Workspace) {
@@ -195,6 +203,20 @@ export function useWorkspaceColumns(
         sortingFn: 'basic',
         sortUndefined: 'last',
         invertSorting: true,
+        enableGlobalFilter: false,
+      },
+      {
+        id: 'containers',
+        header: t('Containers'),
+        cell: ({ row }) => (
+          <WorkspaceContainers
+            workspaceId={row.original.id}
+            containers={row.original.containers}
+            storageLimit={row.original.storage_limit}
+            storageUsedBytes={row.original.storage_used_bytes}
+          />
+        ),
+        enableSorting: false,
         enableGlobalFilter: false,
       },
       {
