@@ -348,19 +348,38 @@ it('shows independent container states and only reports shared storage once', as
   )
 
   const row = await screen.findByRole('row', { name: new RegExp(id) })
-  expect(within(row).getByText('Executor container')).toBeTruthy()
-  expect(within(row).getByText('Restarting')).toBeTruthy()
-  expect(within(row).getByText('120m / 500m')).toBeTruthy()
-  expect(within(row).getByText('200 MB / 1Gi')).toBeTruthy()
-  expect(within(row).getAllByText('100 MB / 5Gi')).toHaveLength(1)
-  expect(within(row).getByText('OOMKilled')).toBeTruthy()
-  expect(within(row).getByText('CrashLoopBackOff')).toBeTruthy()
-  expect(within(row).getAllByText('Ephemeral storage limit')).toHaveLength(1)
-  expect(within(row).getAllByText('Unavailable / Unavailable')).toHaveLength(2)
+  const executor = await screen.findByRole('row', {
+    name: /Executor container/,
+  })
+  const table = screen.getByRole('table')
+  const columns = within(table).getAllByRole('columnheader')
+  for (const label of [
+    'CPU usage / limit',
+    'Memory usage / limit',
+    'Readiness',
+    'Restart count',
+    'Started',
+    'Ephemeral storage limit',
+  ]) {
+    expect(columns.find((column) => column.textContent === label)).toBeTruthy()
+  }
+  expect(row).not.toBe(executor)
+  expect(within(row).getByRole('cell', { name: '120m / 500m' })).toBeTruthy()
+  expect(within(row).getByRole('cell', { name: '200 MB / 1Gi' })).toBeTruthy()
+  expect(within(row).getByRole('cell', { name: 'Ready' })).toBeTruthy()
+  expect(within(row).getByRole('cell', { name: '0' })).toBeTruthy()
+  const storage = within(table).getByRole('cell', { name: '100 MB / 5Gi' })
+  expect(storage).toHaveAttribute('rowspan', '2')
+  expect(within(row).getByRole('checkbox').closest('td')).toHaveAttribute(
+    'rowspan',
+    '2'
+  )
+  expect(within(executor).queryByRole('checkbox')).toBeNull()
+  expect(within(executor).getByText('Restarting')).toBeTruthy()
+  expect(within(executor).getByText('OOMKilled')).toBeTruthy()
+  expect(within(executor).getByText('CrashLoopBackOff')).toBeTruthy()
+  expect(within(executor).getByRole('cell', { name: '3' })).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(
-    within(row).queryByRole('button', { name: 'Container details' })
-  ).toBeNull()
 })
 
 it('labels missing and empty container observations without assuming that a container has stopped', async () => {
@@ -391,7 +410,7 @@ it('labels missing and empty container observations without assuming that a cont
   expect(screen.queryByRole('button', { name: 'Container details' })).toBeNull()
 })
 
-it('shows container data directly on a mobile workspace card', async () => {
+it('keeps the resource columns in a table on a narrow screen', async () => {
   const matchMedia = window.matchMedia
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
     const result = matchMedia(query)
@@ -424,8 +443,13 @@ it('shows container data directly on a mobile workspace card', async () => {
     </QueryClientProvider>
   )
 
-  expect(await screen.findByText('Executor container')).toBeTruthy()
-  expect(screen.queryByRole('table')).toBeNull()
-  expect(screen.getByText('Unavailable / 5Gi')).toBeTruthy()
+  await screen.findByRole('row', { name: /Executor container/ })
+  const table = screen.getByRole('table')
+  expect(
+    within(table).getByRole('columnheader', { name: 'CPU usage / limit' })
+  ).toBeTruthy()
+  expect(
+    within(table).getByRole('cell', { name: 'Unavailable / 5Gi' })
+  ).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
 })

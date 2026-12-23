@@ -42,6 +42,7 @@ import {
   useWorkspaceColumns,
   type Workspace,
 } from './workspace-columns'
+import { WorkspaceTableRows } from './workspace-table-rows'
 
 const apiPath = '/api/paseo/admin/workspaces'
 const workspaceQueryKey = ['paseo-admin-workspaces']
@@ -186,6 +187,9 @@ export function PaseoWorkspaces() {
               columns={columns}
               isLoading={inventory.isPending}
               emptyTitle={t('No workspaces yet.')}
+              renderRow={(row, helpers) => (
+                <WorkspaceTableRows key={row.id} row={row} helpers={helpers} />
+              )}
               toolbarProps={{
                 hideViewOptions: true,
                 filters: [
@@ -198,8 +202,8 @@ export function PaseoWorkspaces() {
                   },
                 ],
               }}
-              mobileProps={{ enableRowSelection: true }}
-              showMobileBulkActions
+              hideMobile
+              className='min-w-0'
               bulkActions={
                 <DataTableBulkActions table={table} entityName={t('workspace')}>
                   <Button

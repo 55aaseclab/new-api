@@ -30,12 +30,10 @@ import { StatusBadge, type StatusVariant } from '@/components/status-badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatTimestampRelative } from '@/lib/format'
+import { formatBytes, formatTimestampRelative } from '@/lib/format'
 
-import {
-  WorkspaceContainers,
-  type WorkspaceContainer,
-} from './workspace-containers'
+import { workspaceContainerMetrics } from './workspace-container-metrics'
+import type { WorkspaceContainer } from './workspace-containers'
 
 export type Workspace = {
   id: string
@@ -208,16 +206,32 @@ export function useWorkspaceColumns(
       {
         id: 'containers',
         header: t('Containers'),
-        cell: ({ row }) => (
-          <WorkspaceContainers
-            containers={row.original.containers}
-            storageLimit={row.original.storage_limit}
-            storageUsedBytes={row.original.storage_used_bytes}
-          />
-        ),
         enableSorting: false,
         enableGlobalFilter: false,
-        meta: { mobileFullWidth: true },
+      },
+      ...workspaceContainerMetrics(t, locale).map(({ id, header }) => ({
+        id,
+        header,
+        enableSorting: false,
+        enableGlobalFilter: false,
+      })),
+      {
+        id: 'storage',
+        header: t('Shared workspace storage usage / limit'),
+        cell: ({ row }) => {
+          const { storage_limit, storage_used_bytes } = row.original
+          const unavailable = t('Unavailable')
+          const usage =
+            storage_used_bytes == null
+              ? unavailable
+              : formatBytes(storage_used_bytes, locale)
+          if (storage_limit == null && storage_used_bytes == null) {
+            return unavailable
+          }
+          return `${usage} / ${storage_limit ?? unavailable}`
+        },
+        enableSorting: false,
+        enableGlobalFilter: false,
       },
       {
         id: 'actions',
