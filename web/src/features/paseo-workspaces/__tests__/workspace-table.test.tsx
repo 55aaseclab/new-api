@@ -356,17 +356,25 @@ it('shows independent container states and only reports shared storage once', as
   for (const label of [
     'CPU usage / limit',
     'Memory usage / limit',
-    'Readiness',
     'Restart count',
     'Started',
-    'Ephemeral storage limit',
   ]) {
     expect(columns.find((column) => column.textContent === label)).toBeTruthy()
   }
+  expect(
+    within(table).queryByRole('columnheader', { name: 'Readiness' })
+  ).toBeNull()
+  expect(
+    within(table).queryByRole('columnheader', {
+      name: 'Ephemeral storage limit',
+    })
+  ).toBeNull()
   expect(row).not.toBe(executor)
   expect(within(row).getByRole('cell', { name: '120m / 500m' })).toBeTruthy()
   expect(within(row).getByRole('cell', { name: '200 MB / 1Gi' })).toBeTruthy()
-  expect(within(row).getByRole('cell', { name: 'Ready' })).toBeTruthy()
+  expect(
+    within(row).getByRole('cell', { name: /Paseo\s*Running/ })
+  ).toBeTruthy()
   expect(within(row).getByRole('cell', { name: '0' })).toBeTruthy()
   const storage = within(table).getByRole('cell', { name: '100 MB / 5Gi' })
   expect(storage).toHaveAttribute('rowspan', '2')

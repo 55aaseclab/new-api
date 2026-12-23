@@ -45,14 +45,6 @@ export function workspaceContainerMetrics(t: TFunction, locale?: string) {
       },
     },
     {
-      id: 'container_readiness',
-      header: t('Readiness'),
-      value: (container: WorkspaceContainer) => {
-        if (container.ready == null) return null
-        return container.ready ? t('Ready') : t('Not ready')
-      },
-    },
-    {
       id: 'container_restarts',
       header: t('Restart count'),
       value: (container: WorkspaceContainer) =>
@@ -67,12 +59,6 @@ export function workspaceContainerMetrics(t: TFunction, locale?: string) {
         container.started_at == null
           ? null
           : formatTimestampToDate(container.started_at),
-    },
-    {
-      id: 'container_ephemeral_storage',
-      header: t('Ephemeral storage limit'),
-      value: (container: WorkspaceContainer) =>
-        container.ephemeral_storage_limit,
     },
   ]
 }

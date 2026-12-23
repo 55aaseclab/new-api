@@ -31,7 +31,6 @@ export type WorkspaceContainer = {
   started_at: number | null
   cpu_limit: string | null
   memory_limit: string | null
-  ephemeral_storage_limit: string | null
   cpu_usage_millicores?: number | null
   memory_used_bytes?: number | null
 }
