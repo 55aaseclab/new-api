@@ -78,7 +78,7 @@ export function WorkspaceContainerName(props: {
   const status = containerDisplayState(container, t)
   return (
     <div className='space-y-1'>
-      <div className='flex flex-wrap items-center gap-1.5'>
+      <div className='inline-flex items-center gap-1.5 whitespace-nowrap'>
         <span className='font-medium'>{label}</span>
         <StatusBadge
           label={status.label}
