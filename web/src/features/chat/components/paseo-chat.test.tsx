@@ -26,10 +26,14 @@ import { PaseoChat } from './paseo-chat'
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   useStatus: vi.fn(),
+  i18n: { resolvedLanguage: 'zhCN' },
 }))
 
 vi.mock('@/lib/http-client', () => ({ api: { post: mocks.post } }))
 vi.mock('@/hooks/use-status', () => ({ useStatus: mocks.useStatus }))
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (label: string) => label, i18n: mocks.i18n }),
+}))
 
 function renderPaseo() {
   const client = new QueryClient()
@@ -43,6 +47,7 @@ function renderPaseo() {
 describe('Paseo chat', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.i18n.resolvedLanguage = 'zhCN'
     mocks.useStatus.mockReturnValue({
       status: { paseo_enabled: true },
       loading: false,
@@ -63,7 +68,33 @@ describe('Paseo chat', () => {
     expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer')
     expect(mocks.post).toHaveBeenCalledWith(
       '/api/paseo/launch',
-      undefined,
+      { language: 'zhCN' },
+      expect.objectContaining({ skipErrorHandler: true })
+    )
+  })
+
+  it('gets a new launch when the gateway language changes', async () => {
+    mocks.post.mockResolvedValue({
+      data: { success: true, data: { url: 'https://workspace.example.test/' } },
+    })
+    const client = new QueryClient()
+    const page = (
+      <QueryClientProvider client={client}>
+        <PaseoChat />
+      </QueryClientProvider>
+    )
+    const view = render(page)
+    await screen.findByTitle('Paseo')
+    mocks.i18n.resolvedLanguage = 'zhTW'
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <PaseoChat />
+      </QueryClientProvider>
+    )
+    await screen.findByTitle('Paseo')
+    expect(mocks.post).toHaveBeenLastCalledWith(
+      '/api/paseo/launch',
+      { language: 'zhTW' },
       expect.objectContaining({ skipErrorHandler: true })
     )
   })

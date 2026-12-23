@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,8 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 )
@@ -47,7 +50,7 @@ func paseoConfiguration() (paseoConfig, bool) {
 	if net.ParseIP(workspace.Hostname()) != nil {
 		return paseoConfig{}, false
 	}
-	bridge.Path = "/internal/launch"
+	bridge.Path = ""
 	return paseoConfig{bridge: bridge, token: token, workspace: workspace}, true
 }
 
@@ -102,21 +105,49 @@ func LaunchPaseo(c *gin.Context) {
 		return
 	}
 
+	var input struct {
+		Language string `json:"language"`
+	}
+	if c.Request.ContentLength != 0 {
+		if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, 4096), &input); err != nil {
+			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Unable to open chat"))
+			return
+		}
+	}
+	group := strings.TrimSpace(os.Getenv("MT_PASEO_TOKEN_GROUP"))
+	if group != "" {
+		ownerGroup, err := model.GetUserGroup(identity.UserID, true)
+		if err != nil {
+			common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
+			return
+		}
+		if !service.GroupInUserUsableGroups(ownerGroup, group) || (group != "auto" && !ratio_setting.ContainsGroupRatio(group)) {
+			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("The configured Paseo model group is unavailable."))
+			return
+		}
+	}
+	userKey, err := model.GetOrCreatePaseoToken(identity.UserID, group)
+	if errors.Is(err, model.ErrPaseoTokenUnavailable) {
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Your Paseo API key is unavailable."))
+		return
+	}
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
+		return
+	}
 	payload, err := common.Marshal(struct {
-		UserID string `json:"user_id"`
-	}{UserID: strconv.Itoa(identity.UserID)})
+		UserID   string `json:"user_id"`
+		Language string `json:"language"`
+		APIKey   string `json:"api_key"`
+	}{
+		UserID: strconv.Itoa(identity.UserID), Language: paseoLanguage(input.Language),
+		APIKey: "sk-" + userKey.GetFullKey(),
+	})
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
 		return
 	}
-	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, config.bridge.String(), bytes.NewReader(payload))
-	if err != nil {
-		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+config.token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := paseoHTTPClient.Do(req)
+	resp, err := config.request(c, http.MethodPost, "/internal/launch", payload)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to open chat"))
 		return
@@ -141,4 +172,114 @@ func LaunchPaseo(c *gin.Context) {
 	default:
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to open chat"))
 	}
+}
+
+func paseoLanguage(language string) string {
+	normalized := strings.ToLower(strings.TrimSpace(language))
+	switch normalized {
+	case "zh", "zhcn", "zh-cn", "zh-hans", "zh-sg":
+		return "zh-CN"
+	case "zhtw", "zh-tw", "zh-hant", "zh-hk", "zh-mo":
+		return "zh-TW"
+	case "fr", "ru", "ja", "vi":
+		return normalized
+	default:
+		return "en"
+	}
+}
+
+func (config paseoConfig) request(c *gin.Context, method, path string, body []byte) (*http.Response, error) {
+	target := *config.bridge
+	target.Path = path
+	req, err := http.NewRequestWithContext(c.Request.Context(), method, target.String(), bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+config.token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return paseoHTTPClient.Do(req)
+}
+
+type paseoWorkspace struct {
+	ID               string `json:"id"`
+	UserID           string `json:"user_id"`
+	State            string `json:"state"`
+	RemainingSeconds int64  `json:"remainingSeconds"`
+	StartedAt        *int64 `json:"started_at"`
+	LastActive       int64  `json:"last_active"`
+}
+
+type paseoAdminWorkspaces struct {
+	Workspaces []paseoWorkspace `json:"workspaces"`
+	Limits     struct {
+		MaxRunning    int `json:"maxRunning"`
+		MaxWorkspaces int `json:"maxWorkspaces"`
+	} `json:"limits"`
+}
+
+func paseoAdminConfiguration(c *gin.Context) (paseoConfig, bool) {
+	if _, ok := middleware.GetSessionAuthIdentity(c); !ok {
+		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("a dashboard login session is required"))
+		return paseoConfig{}, false
+	}
+	config, enabled := paseoConfiguration()
+	if !enabled {
+		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Paseo is unavailable."))
+	}
+	return config, enabled
+}
+
+func ListPaseoWorkspaces(c *gin.Context) {
+	config, ok := paseoAdminConfiguration(c)
+	if !ok {
+		return
+	}
+	resp, err := config.request(c, http.MethodGet, "/internal/admin/workspaces", nil)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Paseo is unavailable."))
+		return
+	}
+	defer resp.Body.Close()
+	var workspaces paseoAdminWorkspaces
+	if resp.StatusCode != http.StatusOK || common.DecodeJsonBody(io.LimitReader(resp.Body, 1024*1024), &workspaces) != nil {
+		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Paseo is unavailable."))
+		return
+	}
+	if workspaces.Workspaces == nil {
+		workspaces.Workspaces = []paseoWorkspace{}
+	}
+	common.ApiSuccess(c, workspaces)
+}
+
+func StopPaseoWorkspace(c *gin.Context) {
+	config, ok := paseoAdminConfiguration(c)
+	if !ok {
+		return
+	}
+	id := c.Param("id")
+	if !paseoWorkspaceLabel.MatchString(id) {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid workspace ID."))
+		return
+	}
+	resp, err := config.request(c, http.MethodPost, "/internal/admin/workspaces/"+id+"/stop", nil)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to stop workspace."))
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Workspace not found."))
+		return
+	}
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	if resp.StatusCode != http.StatusOK || common.DecodeJsonBody(io.LimitReader(resp.Body, 4096), &result) != nil || !result.OK {
+		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to stop workspace."))
+		return
+	}
+	recordManageAudit(c, "paseo.workspace.stop", map[string]any{"workspace_id": id})
+	common.ApiSuccess(c, nil)
 }

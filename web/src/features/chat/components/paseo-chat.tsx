@@ -26,19 +26,20 @@ import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/http-client'
 
 export function PaseoChat() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const language = i18n.resolvedLanguage ?? i18n.language ?? 'en'
   const { status, loading } = useStatus()
   const enabled = status?.paseo_enabled === true
   const instanceId = useId()
   const launch = useQuery({
     // Each route mount needs a fresh, single-use launch ticket. Keep it in
     // memory for this iframe instance and discard it after unmount.
-    queryKey: ['paseo-launch', instanceId],
+    queryKey: ['paseo-launch', instanceId, language],
     queryFn: async ({ signal }) => {
       const response = await api.post<{
         success: boolean
         data?: { url: string }
-      }>('/api/paseo/launch', undefined, { signal, skipErrorHandler: true })
+      }>('/api/paseo/launch', { language }, { signal, skipErrorHandler: true })
       if (!response.data.success || !response.data.data?.url) {
         throw new Error(t('Unable to open chat'))
       }

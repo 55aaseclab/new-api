@@ -20,6 +20,7 @@ import (
 
 func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	previousDB := model.DB
+	previousLogDB := model.LOG_DB
 	previousRedis := common.RedisEnabled
 	previousSecret := common.SessionSecret
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -29,22 +30,27 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() {
 		model.DB = previousDB
+		model.LOG_DB = previousLogDB
 		common.RedisEnabled = previousRedis
 		common.SessionSecret = previousSecret
 		sqlDB.Close()
 	})
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Token{}, &model.AuditLog{}))
 	model.DB = db
+	model.LOG_DB = db
 	common.RedisEnabled = false
 	common.SessionSecret = "paseo-synthetic-dashboard-session-secret"
 
 	var access []string
 	var userIDs []string
-	for index, quota := range []int{100, 200, 0, 200} {
+	for index, quota := range []int{100, 200, 0, 200, 200} {
 		label := "paseo-synthetic-" + strconv.Itoa(index)
 		user := &model.User{
 			Username: label, AffCode: label, Password: "unused", Role: common.RoleCommonUser,
 			Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, Quota: quota,
+		}
+		if index == 4 {
+			user.Role = common.RoleAdminUser
 		}
 		require.NoError(t, db.Create(user).Error)
 		session, err := service.CreateLoginSession(user.Id, "password", "127.0.0.1", "paseo-test")
@@ -58,15 +64,32 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 
 	const token = "paseo-synthetic-test-bridge-bearer-value"
 	const path = "/api/paseo/launch"
+	const workspaceID = "p-0123456789abcdef01234567"
+	const bridgeStopPath = "/internal/admin/workspaces/" + workspaceID + "/stop"
 	actions := make(chan string, 1)
-	received := make(chan string, 1)
+	stopRequests := make(chan struct{}, 1)
+	type launchPayload struct {
+		UserID   string `json:"user_id"`
+		APIKey   string `json:"api_key"`
+		Language string `json:"language"`
+	}
+	received := make(chan launchPayload, 1)
 	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
+		if r.URL.Path == bridgeStopPath {
+			assert.Equal(t, http.MethodPost, r.Method)
+			stopRequests <- struct{}{}
+			w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		if r.URL.Path == "/internal/admin/workspaces" {
+			assert.Equal(t, http.MethodGet, r.Method)
+			w.Write([]byte(`{"workspaces":[{"id":"p-0123456789abcdef01234567","user_id":"2","state":"ready","remainingSeconds":60,"api_key":"unexpected-credential-from-upstream"}],"limits":{"maxRunning":2,"maxWorkspaces":8}}`))
+			return
+		}
 		assert.Equal(t, http.MethodPost, r.Method)
 		assert.Equal(t, "/internal/launch", r.URL.Path)
-		assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
-		var payload struct {
-			UserID string `json:"user_id"`
-		}
+		var payload launchPayload
 		assert.NoError(t, common.DecodeJsonBody(r.Body, &payload))
 		var action string
 		select {
@@ -76,7 +99,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		received <- payload.UserID
+		received <- payload
 		switch action {
 		case "success":
 			w.Write([]byte(`{"url":"https://p-0123456789abcdef01234567.workspaces.example.test/__paseo/launch#` + strings.Repeat("a", 43) + `"}`))
@@ -94,7 +117,11 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "https://workspaces.example.test")
 
 	router := gin.New()
+	const adminPath = "/api/paseo/admin/workspaces"
 	router.POST(path, middleware.DisableCache(), middleware.UserAuth(), LaunchPaseo)
+	router.GET(adminPath, middleware.DisableCache(), middleware.AdminAuth(), ListPaseoWorkspaces)
+	router.POST(adminPath+"/:id/stop", middleware.DisableCache(), middleware.AdminAuth(), StopPaseoWorkspace)
+	keys := map[string]string{}
 	for _, tc := range []struct {
 		name     string
 		access   string
@@ -119,7 +146,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 					t.Fatal("previous expected provisioner request did not arrive")
 				}
 			}
-			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"user_id":"99999"}`))
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"user_id":"99999","language":"zhCN"}`))
 			if tc.access != "" {
 				req.Header.Set("Authorization", "Bearer "+tc.access)
 			}
@@ -130,8 +157,15 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			assert.NotContains(t, recorder.Body.String(), token)
 			if tc.user != "" {
 				select {
-				case id := <-received:
-					assert.Equal(t, tc.user, id)
+				case payload := <-received:
+					assert.Equal(t, tc.user, payload.UserID)
+					assert.Equal(t, "zh-CN", payload.Language)
+					assert.True(t, strings.HasPrefix(payload.APIKey, "sk-paseo."))
+					assert.NotContains(t, recorder.Body.String(), payload.APIKey)
+					if original := keys[tc.user]; original != "" {
+						assert.Equal(t, original, payload.APIKey)
+					}
+					keys[tc.user] = payload.APIKey
 				default:
 					t.Error("expected the bridge to receive the authenticated user ID")
 				}
@@ -142,6 +176,73 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 				assert.NotContains(t, recorder.Body.String(), "/__paseo/launch#")
 			}
 		})
+	}
+	require.NotEqual(t, keys[userIDs[0]], keys[userIDs[1]])
+	var count int64
+	require.NoError(t, db.Model(&model.Token{}).Count(&count).Error)
+	assert.EqualValues(t, 2, count)
+
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{
+		{"", http.StatusUnauthorized},
+		{access[0], http.StatusForbidden},
+		{access[4], http.StatusOK},
+	} {
+		req := httptest.NewRequest(http.MethodGet, adminPath, nil)
+		req.Header.Set("Authorization", "Bearer "+tc.token)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, req)
+		assert.Equal(t, tc.want, recorder.Code, recorder.Body.String())
+		if tc.want == http.StatusOK {
+			assert.Contains(t, recorder.Body.String(), "p-0123456789abcdef01234567")
+			assert.NotContains(t, recorder.Body.String(), "unexpected-credential-from-upstream")
+		}
+	}
+
+	for _, tc := range []struct {
+		name  string
+		id    string
+		token string
+		want  int
+	}{
+		{name: "anonymous", id: workspaceID, want: http.StatusUnauthorized},
+		{name: "non-admin", id: workspaceID, token: access[0], want: http.StatusForbidden},
+		{name: "invalid ID", id: "other", token: access[4], want: http.StatusBadRequest},
+		{name: "admin", id: workspaceID, token: access[4], want: http.StatusOK},
+	} {
+		t.Run("stop workspace "+tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, adminPath+"/"+tc.id+"/stop", nil)
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, req)
+			require.Equal(t, tc.want, recorder.Code, recorder.Body.String())
+			select {
+			case <-stopRequests:
+				assert.Equal(t, http.StatusOK, tc.want)
+			default:
+				assert.NotEqual(t, http.StatusOK, tc.want)
+			}
+		})
+	}
+	var audit model.AuditLog
+	require.NoError(t, db.Where("action = ?", "paseo.workspace.stop").First(&audit).Error)
+	assert.Equal(t, userIDs[4], strconv.Itoa(audit.UserId))
+	assert.Equal(t, common.RoleAdminUser, audit.ActorRole)
+	assert.True(t, audit.Success)
+	auditJSON, err := common.Marshal(audit)
+	require.NoError(t, err)
+	assert.Contains(t, string(auditJSON), workspaceID)
+	assert.NotContains(t, string(auditJSON), token)
+}
+
+func TestPaseoLanguage(t *testing.T) {
+	for input, expected := range map[string]string{
+		"zhCN": "zh-CN", "zhTW": "zh-TW", "zh-CN": "zh-CN", "zh-TW": "zh-TW",
+		"en": "en", "fr": "fr", "ru": "ru", "ja": "ja", "vi": "vi", "unknown": "en",
+	} {
+		assert.Equal(t, expected, paseoLanguage(input), "language %q", input)
 	}
 }
 

@@ -41,9 +41,12 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import type {
+  NavItem,
+  SidebarBadges,
+  SidebarData,
+} from '@/components/layout/types'
 import { useStatus } from '@/hooks/use-status'
-
-import type { NavItem, SidebarBadges, SidebarData } from '@/components/layout/types'
 import { ROLE } from '@/lib/roles'
 
 /**
@@ -158,6 +161,15 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             url: '/models/metadata',
             icon: Box,
           },
+          ...(status?.paseo_enabled
+            ? [
+                {
+                  title: t('Paseo Workspaces'),
+                  url: '/paseo-workspaces' as const,
+                  icon: ServerCog,
+                },
+              ]
+            : []),
           {
             title: t('Users'),
             url: '/users',
