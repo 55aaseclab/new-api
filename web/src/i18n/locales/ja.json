@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Running time": "稼働時間",
+    "Last activity": "最終アクティビティ",
+    "Stop selected workspaces": "選択したワークスペースを停止",
+    "Some workspaces could not be stopped. Try again to stop those workspaces.": "停止できなかったワークスペースがあります。もう一度試してください。",
+    "workspace": "ワークスペース",
     "Workspace ID": "ワークスペース ID",
     "No workspaces yet.": "ワークスペースはまだありません。",
     "Stop workspace": "ワークスペースを停止",

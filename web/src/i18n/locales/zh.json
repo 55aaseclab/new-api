@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Running time": "运行时长",
+    "Last activity": "最近活动",
+    "Stop selected workspaces": "停止所选工作区",
+    "Some workspaces could not be stopped. Try again to stop those workspaces.": "部分工作区停止失败。再次确认可重试这些工作区。",
+    "workspace": "个工作区",
     "Workspace ID": "工作区 ID",
     "No workspaces yet.": "暂无工作区。",
     "Stop workspace": "停止工作区",

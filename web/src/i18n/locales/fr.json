@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Running time": "Durée de fonctionnement",
+    "Last activity": "Dernière activité",
+    "Stop selected workspaces": "Arrêter les espaces sélectionnés",
+    "Some workspaces could not be stopped. Try again to stop those workspaces.": "Certains espaces de travail n’ont pas pu être arrêtés. Réessayez pour arrêter ces espaces.",
+    "workspace": "espace de travail",
     "Workspace ID": "ID de l’espace de travail",
     "No workspaces yet.": "Aucun espace de travail.",
     "Stop workspace": "Arrêter l’espace de travail",

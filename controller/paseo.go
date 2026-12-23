@@ -191,9 +191,11 @@ func (config paseoConfig) request(c *gin.Context, method, path string, body []by
 }
 
 type paseoWorkspace struct {
-	ID     string `json:"id"`
-	UserID string `json:"user_id"`
-	State  string `json:"state"`
+	ID           string `json:"id"`
+	UserID       string `json:"user_id"`
+	State        string `json:"state"`
+	StartedAt    *int64 `json:"started_at"`
+	LastActiveAt *int64 `json:"last_active_at"`
 }
 
 type paseoAdminWorkspaces struct {

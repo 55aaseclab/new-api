@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Running time": "Running time",
+    "Last activity": "Last activity",
+    "Stop selected workspaces": "Stop selected workspaces",
+    "Some workspaces could not be stopped. Try again to stop those workspaces.": "Some workspaces could not be stopped. Try again to stop those workspaces.",
+    "workspace": "workspace",
     "Workspace ID": "Workspace ID",
     "No workspaces yet.": "No workspaces yet.",
     "Stop workspace": "Stop workspace",

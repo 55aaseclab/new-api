@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Running time": "Thời gian chạy",
+    "Last activity": "Hoạt động gần đây",
+    "Stop selected workspaces": "Dừng không gian làm việc đã chọn",
+    "Some workspaces could not be stopped. Try again to stop those workspaces.": "Không thể dừng một số không gian làm việc. Hãy thử lại để dừng các không gian đó.",
+    "workspace": "không gian làm việc",
     "Workspace ID": "ID không gian làm việc",
     "No workspaces yet.": "Chưa có không gian làm việc.",
     "Stop workspace": "Dừng không gian làm việc",

@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Running time": "Время работы",
+    "Last activity": "Последняя активность",
+    "Stop selected workspaces": "Остановить выбранные пространства",
+    "Some workspaces could not be stopped. Try again to stop those workspaces.": "Не удалось остановить некоторые рабочие пространства. Повторите попытку.",
+    "workspace": "рабочее пространство",
     "Workspace ID": "ID рабочего пространства",
     "No workspaces yet.": "Рабочих пространств пока нет.",
     "Stop workspace": "Остановить рабочее пространство",

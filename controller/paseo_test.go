@@ -84,7 +84,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		}
 		if r.URL.Path == "/internal/admin/workspaces" {
 			assert.Equal(t, http.MethodGet, r.Method)
-			w.Write([]byte(`{"workspaces":[{"id":"p-0123456789abcdef01234567","user_id":"2","state":"ready","remainingSeconds":60,"api_key":"unexpected-credential-from-upstream"}],"limits":{"maxRunning":2,"maxWorkspaces":8}}`))
+			w.Write([]byte(`{"workspaces":[{"id":"p-0123456789abcdef01234567","user_id":"2","state":"ready","started_at":91,"last_active_at":121,"remainingSeconds":60,"api_key":"unexpected-credential-from-upstream"}],"limits":{"maxRunning":2,"maxWorkspaces":8}}`))
 			return
 		}
 		assert.Equal(t, http.MethodPost, r.Method)
@@ -199,6 +199,8 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		if tc.want == http.StatusOK {
 			assert.Contains(t, recorder.Body.String(), "p-0123456789abcdef01234567")
 			assert.NotContains(t, recorder.Body.String(), "unexpected-credential-from-upstream")
+			assert.Contains(t, recorder.Body.String(), `"started_at":91`)
+			assert.Contains(t, recorder.Body.String(), `"last_active_at":121`)
 			assert.NotContains(t, recorder.Body.String(), "remainingSeconds")
 			assert.NotContains(t, recorder.Body.String(), "limits")
 		}
