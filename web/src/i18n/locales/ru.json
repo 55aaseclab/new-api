@@ -7063,6 +7063,7 @@
     "Trim Suffix": "Обрезать суффикс",
     "Truncate embeddings to this many dimensions": "Усечь эмбеддинги до указанного числа измерений",
     "Trusted": "Доверенный",
+    "Try again in about {{seconds}}s.": "Повторите попытку примерно через {{seconds}} с.",
     "Try adjusting your search": "Попробуйте изменить условия поиска",
     "Try adjusting your search to locate a missing model.": "Попробуйте изменить параметры поиска, чтобы найти отсутствующую модель.",
     "Try it": "Попробовать",
