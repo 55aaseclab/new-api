@@ -41,9 +41,13 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { IconPaseo } from '@/assets/custom/icon-paseo'
+import type {
+  NavItem,
+  SidebarBadges,
+  SidebarData,
+} from '@/components/layout/types'
 import { useStatus } from '@/hooks/use-status'
-
-import type { NavItem, SidebarBadges, SidebarData } from '@/components/layout/types'
 import { ROLE } from '@/lib/roles'
 
 /**
@@ -68,6 +72,15 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Finance Detail'),
             url: '/finance',
             icon: FileSpreadsheet,
+          },
+        ]
+      : []),
+    ...(status?.paseo_enabled
+      ? [
+          {
+            title: t('Workspaces'),
+            url: '/paseo-workspaces' as const,
+            icon: IconPaseo,
           },
         ]
       : []),

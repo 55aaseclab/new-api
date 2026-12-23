@@ -66,12 +66,18 @@ afterEach(() => {
   useAuthStore.getState().auth.reset()
 })
 
-function sidebarFor(admin?: object, user?: object, canConfigure = true) {
+function sidebarFor(
+  admin?: object,
+  user?: object,
+  canConfigure = true,
+  paseoEnabled = false
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   client.setQueryData(['status'], {
     SidebarModulesAdmin: admin ? JSON.stringify(admin) : '',
+    paseo_enabled: paseoEnabled,
   })
   useAuthStore.getState().auth.setUser({
     id: 1,
@@ -104,7 +110,7 @@ describe('security sidebar visibility', () => {
       result.current
         .find((group) => group.id === 'personal')
         ?.items.map((item) => item.title)
-    ).toEqual(['Wallet', 'Profile', 'Security & Access'])
+    ).toEqual(['Wallet', 'Finance Detail', 'Profile', 'Security & Access'])
     expect(
       result.current
         .flatMap((group) => group.items)
@@ -139,6 +145,21 @@ describe('security sidebar visibility', () => {
         .some((item) => item.title === 'Security & Access')
     ).toBe(true)
   })
+})
+
+it('shows Workspaces between Finance Detail and Profile when Paseo is enabled', () => {
+  const { result } = sidebarFor(undefined, undefined, true, true)
+  expect(
+    result.current
+      .find((group) => group.id === 'personal')
+      ?.items.map((item) => item.title)
+  ).toEqual([
+    'Wallet',
+    'Finance Detail',
+    'Workspaces',
+    'Profile',
+    'Security & Access',
+  ])
 })
 
 describe('audit log sidebar entry', () => {

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link } from '@tanstack/react-router'
+import { AxiosHeaders, isAxiosError } from 'axios'
 import { Loader2, LogIn, KeyRound } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -28,6 +29,7 @@ import type { z } from 'zod'
 import { Dialog } from '@/components/dialog'
 import { PasswordInput } from '@/components/password-input'
 import { Turnstile } from '@/components/turnstile'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -54,6 +56,8 @@ import {
 import { PasskeyDomainSelector } from '@/features/auth/passkey/components/passkey-domain-selector'
 import type { AuthFormProps } from '@/features/auth/types'
 import { useStatus } from '@/hooks/use-status'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { isPasskeySupported as detectPasskeySupport } from '@/lib/passkey'
 import { AuthOperationError } from '@/lib/secure-verification'
@@ -65,8 +69,9 @@ export function UserAuthForm({
   redirectTo,
   ...props
 }: AuthFormProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
+  const [rateLimit, setRateLimit] = useState<{ retryAfterSeconds?: number }>()
   const [wechatCode, setWeChatCode] = useState('')
   const [agreedToLegal, setAgreedToLegal] = useState(false)
   const [passkeySupported, setPasskeySupported] = useState(false)
@@ -173,6 +178,7 @@ export function UserAuthForm({
       setTurnstileWidgetKey((current) => current + 1)
     }
 
+    setRateLimit(undefined)
     setIsLoading(true)
     try {
       const res = await login({
@@ -191,7 +197,24 @@ export function UserAuthForm({
         handleServerError(createServerError(res, loginFailedMessage))
       }
     } catch (error: unknown) {
-      handleServerError(AuthOperationError.from(error, loginFailedMessage))
+      if (isAxiosError(error) && error.response?.status === 429) {
+        const { headers } = error.response
+        const header =
+          headers instanceof AxiosHeaders
+            ? headers.get('Retry-After')
+            : headers['retry-after']
+        const value = typeof header === 'string' ? header.trim() : ''
+        // HTTP Retry-After may be delay-seconds or an HTTP-date.
+        const seconds = /^\d+$/.test(value)
+          ? Number(value)
+          : Math.ceil((Date.parse(value) - Date.now()) / 1000)
+        setRateLimit({
+          retryAfterSeconds:
+            Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined,
+        })
+      } else {
+        handleServerError(AuthOperationError.from(error, loginFailedMessage))
+      }
     } finally {
       setIsLoading(false)
     }
@@ -394,6 +417,22 @@ export function UserAuthForm({
                 </FormItem>
               )}
             />
+
+            {rateLimit && (
+              <Alert variant='destructive'>
+                <AlertTitle>{t('Too many requests')}</AlertTitle>
+                <AlertDescription>
+                  {rateLimit.retryAfterSeconds === undefined
+                    ? t('Please wait a moment before trying again.')
+                    : t('Try again in about {{seconds}}s.', {
+                        seconds: formatNumber(
+                          rateLimit.retryAfterSeconds,
+                          toIntlLocale(i18n.resolvedLanguage || i18n.language)
+                        ),
+                      })}
+                </AlertDescription>
+              </Alert>
+            )}
 
             {/* Submit Button */}
             <Button
