@@ -44,6 +44,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	// router/api-router.go: top level
 	"GET /api/models":                           accessTokenScopeRule("profile:read"),
 	"POST /api/paseo/launch":                    accessTokenSessionRule,
+	"GET /api/paseo/workspaces":                 accessTokenSessionRule,
 	"GET /api/paseo/admin/workspaces":           accessTokenSessionRule,
 	"POST /api/paseo/admin/workspaces/:id/stop": accessTokenSessionRule,
 	"GET /api/status/test":                      accessTokenScopeRule("log:read"),

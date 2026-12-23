@@ -61,6 +61,15 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const { status } = useStatus()
   const financeEnabled = status?.finance_enabled !== false
   const personalItems: NavItem[] = [
+    ...(status?.paseo_enabled
+      ? [
+          {
+            title: t('Workspaces'),
+            url: '/paseo-workspaces' as const,
+            icon: IconPaseo,
+          },
+        ]
+      : []),
     {
       title: t('Wallet'),
       url: '/wallet',
@@ -162,15 +171,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             url: '/models/metadata',
             icon: Box,
           },
-          ...(status?.paseo_enabled
-            ? [
-                {
-                  title: t('Workspaces'),
-                  url: '/paseo-workspaces' as const,
-                  icon: IconPaseo,
-                },
-              ]
-            : []),
           {
             title: t('Users'),
             url: '/users',

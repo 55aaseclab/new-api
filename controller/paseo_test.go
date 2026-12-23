@@ -68,6 +68,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	const bridgeStopPath = "/internal/admin/workspaces/" + workspaceID + "/stop"
 	actions := make(chan string, 1)
 	stopRequests := make(chan struct{}, 1)
+	inventoryRequests := make(chan string, 1)
 	type launchPayload struct {
 		UserID   string `json:"user_id"`
 		APIKey   string `json:"api_key"`
@@ -84,6 +85,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		}
 		if r.URL.Path == "/internal/admin/workspaces" {
 			assert.Equal(t, http.MethodGet, r.Method)
+			inventoryRequests <- r.URL.RawQuery
 			w.Write([]byte(`{"workspaces":[{"id":"p-0123456789abcdef01234567","user_id":"2","state":"ready","started_at":91,"last_active_at":121,"containers":[{"name":"paseo","state":"running","cpu_limit":"500m","memory_used_bytes":255,"password":"internal-only"},{"name":"provider-executor","state":"waiting","last_exit_reason":"OOMKilled"}],"storage_limit":"5Gi","storage_used_bytes":42,"remainingSeconds":60,"api_key":"unexpected-credential-from-upstream"},{"id":"p-fedcba9876543210fedcba98","user_id":"10","state":"stopped","storage_used_bytes":0,"storage_sampled_at":1797980400}],"limits":{"maxRunning":2,"maxWorkspaces":8}}`))
 			return
 		}
@@ -118,7 +120,9 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 
 	router := gin.New()
 	const adminPath = "/api/paseo/admin/workspaces"
+	const inventoryPath = "/api/paseo/workspaces"
 	router.POST(path, middleware.DisableCache(), middleware.UserAuth(), LaunchPaseo)
+	router.GET(inventoryPath, middleware.DisableCache(), middleware.UserAuth(), ListPaseoWorkspaces)
 	router.GET(adminPath, middleware.DisableCache(), middleware.AdminAuth(), ListPaseoWorkspaces)
 	router.POST(adminPath+"/:id/stop", middleware.DisableCache(), middleware.AdminAuth(), StopPaseoWorkspace)
 	keys := map[string]string{}
@@ -197,6 +201,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		router.ServeHTTP(recorder, req)
 		assert.Equal(t, tc.want, recorder.Code, recorder.Body.String())
 		if tc.want == http.StatusOK {
+			assert.Empty(t, <-inventoryRequests)
 			assert.Contains(t, recorder.Body.String(), "p-0123456789abcdef01234567")
 			assert.NotContains(t, recorder.Body.String(), "unexpected-credential-from-upstream")
 			assert.Contains(t, recorder.Body.String(), `"started_at":91`)
@@ -220,6 +225,50 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			assert.NotContains(t, recorder.Body.String(), "remainingSeconds")
 			assert.NotContains(t, recorder.Body.String(), "limits")
 		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		token  string
+		want   int
+		query  string
+		owners []string
+	}{
+		{name: "anonymous", want: http.StatusUnauthorized},
+		{name: "disabled", token: access[3], want: http.StatusUnauthorized},
+		{name: "no workspace", token: access[0], want: http.StatusOK, query: "user_id=" + userIDs[0], owners: []string{}},
+		{name: "ordinary account", token: access[1], want: http.StatusOK, query: "user_id=" + userIDs[1], owners: []string{userIDs[1]}},
+		{name: "admin", token: access[4], want: http.StatusOK, owners: []string{userIDs[1], "10"}},
+	} {
+		t.Run("workspace inventory "+tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, inventoryPath+"?user_id=10", nil)
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, req)
+			require.Equal(t, tc.want, recorder.Code, recorder.Body.String())
+			assert.Contains(t, recorder.Header().Get("Cache-Control"), "no-store")
+			select {
+			case query := <-inventoryRequests:
+				assert.Equal(t, http.StatusOK, tc.want)
+				assert.Equal(t, tc.query, query)
+			default:
+				assert.NotEqual(t, http.StatusOK, tc.want)
+			}
+			if tc.want == http.StatusOK {
+				var result struct {
+					Data paseoWorkspaceListing `json:"data"`
+				}
+				require.NoError(t, common.UnmarshalJsonStr(recorder.Body.String(), &result))
+				require.NotNil(t, result.Data.Workspaces)
+				owners := make([]string, 0, len(result.Data.Workspaces))
+				for _, workspace := range result.Data.Workspaces {
+					owners = append(owners, workspace.UserID)
+				}
+				assert.Equal(t, tc.owners, owners)
+			}
+		})
 	}
 
 	for _, tc := range []struct {

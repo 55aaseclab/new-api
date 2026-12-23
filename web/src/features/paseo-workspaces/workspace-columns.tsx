@@ -92,6 +92,7 @@ function formatRunningDuration(seconds: number, locale?: string) {
 
 export function useWorkspaceColumns(
   observedAt: number,
+  canManage: boolean,
   onStop: (ids: string[]) => void
 ) {
   const { t, i18n } = useTranslation()
@@ -110,7 +111,7 @@ export function useWorkspaceColumns(
       >,
     [t]
   )
-  const columns = useMemo<ColumnDef<Workspace, unknown>[]>(
+  const allColumns = useMemo<ColumnDef<Workspace, unknown>[]>(
     () => [
       {
         id: 'select',
@@ -149,6 +150,7 @@ export function useWorkspaceColumns(
         meta: { mobileTitle: true },
       },
       {
+        id: 'user_id',
         accessorKey: 'user_id',
         header: t('User ID'),
       },
@@ -281,6 +283,15 @@ export function useWorkspaceColumns(
       },
     ],
     [locale, observedAt, onStop, statuses, t]
+  )
+  const columns = useMemo(
+    () =>
+      canManage
+        ? allColumns
+        : allColumns.filter(
+            ({ id }) => id !== 'select' && id !== 'user_id' && id !== 'actions'
+          ),
+    [allColumns, canManage]
   )
 
   return { columns, statuses }

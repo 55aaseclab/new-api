@@ -35,7 +35,9 @@ import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/http-client'
+import { ROLE } from '@/lib/roles'
 import { createServerError } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   canStopWorkspace,
@@ -44,15 +46,36 @@ import {
 } from './workspace-columns'
 import { WorkspaceTableRows } from './workspace-table-rows'
 
-const apiPath = '/api/paseo/admin/workspaces'
-const workspaceQueryKey = ['paseo-admin-workspaces']
+const workspaceListPath = '/api/paseo/workspaces'
+const adminWorkspacePath = '/api/paseo/admin/workspaces'
 
 const emptyWorkspaces: Workspace[] = []
 type StopRequest = { ids: string[]; bulk: boolean }
 
 export function PaseoWorkspaces() {
+  const user = useAuthStore((state) => state.auth.user)
+  if (!user) return null
+
+  return (
+    <WorkspaceInventory
+      key={`${user.id}:${user.role}`}
+      userId={user.id}
+      role={user.role}
+    />
+  )
+}
+
+function WorkspaceInventory({
+  userId,
+  role,
+}: {
+  userId: number
+  role: number
+}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const canManage = role >= ROLE.ADMIN
+  const workspaceQueryKey = ['paseo-workspaces', userId, role]
   const [stopRequest, setStopRequest] = useState<StopRequest>()
   const [globalFilter, setGlobalFilter] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
@@ -63,7 +86,7 @@ export function PaseoWorkspaces() {
       const { data } = await api.get<{
         success: boolean
         data?: { workspaces: Workspace[] }
-      }>(apiPath, {
+      }>(workspaceListPath, {
         signal,
         skipErrorHandler: true,
       })
@@ -97,7 +120,7 @@ export function PaseoWorkspaces() {
       const results = await Promise.allSettled(
         request.ids.map(async (id) => {
           const { data } = await api.post<{ success: boolean }>(
-            `${apiPath}/${id}/stop`,
+            `${adminWorkspacePath}/${id}/stop`,
             undefined,
             { skipErrorHandler: true }
           )
@@ -137,6 +160,7 @@ export function PaseoWorkspaces() {
   )
   const { columns, statuses } = useWorkspaceColumns(
     inventory.dataUpdatedAt,
+    canManage,
     showStopDialog
   )
   const { table } = useDataTable({
@@ -148,7 +172,7 @@ export function PaseoWorkspaces() {
     onGlobalFilterChange: setGlobalFilter,
     globalFilterFn: 'includesString',
     getRowId: (workspace) => workspace.id,
-    enableRowSelection: (row) => canStopWorkspace(row.original),
+    enableRowSelection: (row) => canManage && canStopWorkspace(row.original),
     rowSelection,
     onRowSelectionChange: setRowSelection,
   })
@@ -205,53 +229,62 @@ export function PaseoWorkspaces() {
               hideMobile
               className='min-w-0'
               bulkActions={
-                <DataTableBulkActions table={table} entityName={t('workspace')}>
-                  <Button
-                    size='sm'
-                    variant='destructive'
-                    disabled={stoppableSelection.length === 0 || stop.isPending}
-                    onClick={() => showStopDialog(stoppableSelection, true)}
+                canManage && (
+                  <DataTableBulkActions
+                    table={table}
+                    entityName={t('workspace')}
                   >
-                    <PowerOff aria-hidden='true' />
-                    {t('Stop selected workspaces')}
-                  </Button>
-                </DataTableBulkActions>
+                    <Button
+                      size='sm'
+                      variant='destructive'
+                      disabled={
+                        stoppableSelection.length === 0 || stop.isPending
+                      }
+                      onClick={() => showStopDialog(stoppableSelection, true)}
+                    >
+                      <PowerOff aria-hidden='true' />
+                      {t('Stop selected workspaces')}
+                    </Button>
+                  </DataTableBulkActions>
+                )
               }
             />
           )}
         </SectionPageLayout.Content>
       </SectionPageLayout>
-      <ConfirmDialog
-        open={!!stopRequest}
-        onOpenChange={(open) => {
-          if (!open && !stop.isPending) setStopRequest(undefined)
-        }}
-        title={stopLabel}
-        desc={t('Stopping ends current tasks and keeps the workspace files.')}
-        confirmText={stopLabel}
-        destructive
-        isLoading={stop.isPending}
-        handleConfirm={() => {
-          if (stopRequest) stop.mutate(stopRequest)
-        }}
-      >
-        {stopRequest?.bulk ? (
-          <p className='text-sm'>
-            {t('{{count}} selected', { count: stopRequest.ids.length })}
-          </p>
-        ) : (
-          <p className='font-mono text-sm'>{stopRequest?.ids[0]}</p>
-        )}
-        {!!stop.data?.length && (
-          <p role='alert' className='text-destructive text-sm'>
-            {stopRequest?.bulk
-              ? t(
-                  'Some workspaces could not be stopped. Try again to stop those workspaces.'
-                )
-              : t('Unable to stop workspace.')}
-          </p>
-        )}
-      </ConfirmDialog>
+      {canManage && (
+        <ConfirmDialog
+          open={!!stopRequest}
+          onOpenChange={(open) => {
+            if (!open && !stop.isPending) setStopRequest(undefined)
+          }}
+          title={stopLabel}
+          desc={t('Stopping ends current tasks and keeps the workspace files.')}
+          confirmText={stopLabel}
+          destructive
+          isLoading={stop.isPending}
+          handleConfirm={() => {
+            if (stopRequest) stop.mutate(stopRequest)
+          }}
+        >
+          {stopRequest?.bulk ? (
+            <p className='text-sm'>
+              {t('{{count}} selected', { count: stopRequest.ids.length })}
+            </p>
+          ) : (
+            <p className='font-mono text-sm'>{stopRequest?.ids[0]}</p>
+          )}
+          {!!stop.data?.length && (
+            <p role='alert' className='text-destructive text-sm'>
+              {stopRequest?.bulk
+                ? t(
+                    'Some workspaces could not be stopped. Try again to stop those workspaces.'
+                  )
+                : t('Unable to stop workspace.')}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
     </>
   )
 }

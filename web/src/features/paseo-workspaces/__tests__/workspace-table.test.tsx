@@ -26,9 +26,11 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { formatTimestampToDate } from '@/lib/format'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { PaseoWorkspaces } from '..'
 
@@ -36,8 +38,17 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 
 vi.mock('@/lib/http-client', () => ({ api: mocks }))
 
+beforeEach(() => {
+  useAuthStore.getState().auth.setUser({
+    id: 1,
+    username: 'admin',
+    role: ROLE.ADMIN,
+  })
+})
+
 afterEach(() => {
   cleanup()
+  useAuthStore.getState().auth.reset()
   vi.resetAllMocks()
 })
 
@@ -68,6 +79,10 @@ it('routes a stop only after confirmation and refreshes the inventory', async ()
   const workspace = await screen.findByRole('row', {
     name: new RegExp(workspaceID),
   })
+  expect(mocks.get).toHaveBeenCalledWith(
+    '/api/paseo/workspaces',
+    expect.objectContaining({ skipErrorHandler: true })
+  )
   fireEvent.click(within(workspace).getByRole('button', { name: 'Open menu' }))
   fireEvent.click(
     await screen.findByRole('menuitem', { name: 'Stop workspace' })
@@ -93,6 +108,65 @@ it('routes a stop only after confirmation and refreshes the inventory', async ()
     )
   )
   await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+})
+
+it('shows the ordinary user a read-only workspace inventory', async () => {
+  const workspaceId = 'p-0123456789abcdef01234567'
+  useAuthStore.getState().auth.setUser({
+    id: 2,
+    username: 'alice',
+    role: ROLE.USER,
+  })
+  mocks.get.mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        workspaces: [
+          {
+            id: workspaceId,
+            state: 'ready',
+            storage_limit: '5Gi',
+            storage_used_bytes: 100_000_000,
+            containers: [
+              { name: 'paseo', state: 'running', cpu_limit: '500m' },
+              { name: 'provider-executor', state: 'running' },
+            ],
+          },
+        ],
+      },
+    },
+  })
+  const client = new QueryClient()
+  render(
+    <QueryClientProvider client={client}>
+      <PaseoWorkspaces />
+    </QueryClientProvider>
+  )
+
+  const row = await screen.findByRole('row', { name: new RegExp(workspaceId) })
+  expect(mocks.get).toHaveBeenCalledWith(
+    '/api/paseo/workspaces',
+    expect.objectContaining({ skipErrorHandler: true })
+  )
+  expect(client.getQueryData(['paseo-workspaces', 2, ROLE.USER])).toEqual([
+    expect.objectContaining({ id: workspaceId }),
+  ])
+  expect(
+    within(row).getByRole('cell', { name: 'Unavailable / 500m' })
+  ).toBeTruthy()
+  expect(
+    within(row).getByRole('cell', { name: '100 MB / 5Gi' })
+  ).toHaveAttribute('rowspan', '2')
+  expect(screen.getByRole('row', { name: /Executor container/ })).toBeTruthy()
+  expect(screen.queryByRole('columnheader', { name: 'User ID' })).toBeNull()
+  expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Open menu' })).toBeNull()
+  expect(
+    screen.queryByRole('button', { name: 'Stop selected workspaces' })
+  ).toBeNull()
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(mocks.post).not.toHaveBeenCalled()
 })
 
 it('shows the workspace empty state in the shared table layout', async () => {

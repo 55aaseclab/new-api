@@ -29,6 +29,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/uptime/status", controller.GetUptimeKumaStatus)
 		apiRouter.GET("/models", middleware.UserAuth(), controller.DashboardListModels)
 		apiRouter.POST("/paseo/launch", middleware.DisableCache(), middleware.UserAuth(), middleware.UserCriticalRateLimit("paseo-launch"), controller.LaunchPaseo)
+		apiRouter.GET("/paseo/workspaces", middleware.DisableCache(), middleware.UserAuth(), controller.ListPaseoWorkspaces)
 		apiRouter.GET("/paseo/admin/workspaces", middleware.DisableCache(), middleware.AdminAuth(), controller.ListPaseoWorkspaces)
 		apiRouter.POST("/paseo/admin/workspaces/:id/stop", middleware.DisableCache(), middleware.AdminAuth(), middleware.UserCriticalRateLimit("paseo-stop"), controller.StopPaseoWorkspace)
 		apiRouter.GET("/status/test", middleware.AdminAuth(), controller.TestStatus)

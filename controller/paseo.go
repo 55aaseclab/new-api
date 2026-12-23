@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -137,7 +138,7 @@ func LaunchPaseo(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
 		return
 	}
-	resp, err := config.request(c, http.MethodPost, "/internal/launch", payload)
+	resp, err := config.request(c, http.MethodPost, "/internal/launch", nil, payload)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to open chat"))
 		return
@@ -176,9 +177,10 @@ func paseoLanguage(language string) string {
 	}
 }
 
-func (config paseoConfig) request(c *gin.Context, method, path string, body []byte) (*http.Response, error) {
+func (config paseoConfig) request(c *gin.Context, method, path string, query url.Values, body []byte) (*http.Response, error) {
 	target := *config.bridge
 	target.Path = path
+	target.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(c.Request.Context(), method, target.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -217,37 +219,50 @@ type paseoWorkspace struct {
 	StorageSampledAt *int64           `json:"storage_sampled_at,omitempty"`
 }
 
-type paseoAdminWorkspaces struct {
+type paseoWorkspaceListing struct {
 	Workspaces []paseoWorkspace `json:"workspaces"`
 }
 
-func paseoAdminConfiguration(c *gin.Context) (paseoConfig, bool) {
-	if _, ok := middleware.GetSessionAuthIdentity(c); !ok {
+func paseoSessionConfiguration(c *gin.Context) (paseoConfig, service.AuthIdentity, bool) {
+	identity, ok := middleware.GetSessionAuthIdentity(c)
+	if !ok {
 		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("a dashboard login session is required"))
-		return paseoConfig{}, false
+		return paseoConfig{}, service.AuthIdentity{}, false
 	}
 	config, enabled := paseoConfiguration()
 	if !enabled {
 		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Paseo is unavailable."))
 	}
-	return config, enabled
+	return config, identity, enabled
 }
 
 func ListPaseoWorkspaces(c *gin.Context) {
-	config, ok := paseoAdminConfiguration(c)
+	config, identity, ok := paseoSessionConfiguration(c)
 	if !ok {
 		return
 	}
-	resp, err := config.request(c, http.MethodGet, "/internal/admin/workspaces", nil)
+	var owner string
+	var query url.Values
+	if c.GetInt("role") < common.RoleAdminUser {
+		owner = strconv.Itoa(identity.UserID)
+		query = url.Values{"user_id": {owner}}
+	}
+	resp, err := config.request(c, http.MethodGet, "/internal/admin/workspaces", query, nil)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Paseo is unavailable."))
 		return
 	}
 	defer resp.Body.Close()
-	var workspaces paseoAdminWorkspaces
+	var workspaces paseoWorkspaceListing
 	if resp.StatusCode != http.StatusOK || common.DecodeJsonBody(io.LimitReader(resp.Body, 1024*1024), &workspaces) != nil {
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Paseo is unavailable."))
 		return
+	}
+	// Enforce the session's scope even when the bridge runs an older version.
+	if owner != "" {
+		workspaces.Workspaces = slices.DeleteFunc(workspaces.Workspaces, func(workspace paseoWorkspace) bool {
+			return workspace.UserID != owner
+		})
 	}
 	if workspaces.Workspaces == nil {
 		workspaces.Workspaces = []paseoWorkspace{}
@@ -256,7 +271,7 @@ func ListPaseoWorkspaces(c *gin.Context) {
 }
 
 func StopPaseoWorkspace(c *gin.Context) {
-	config, ok := paseoAdminConfiguration(c)
+	config, _, ok := paseoSessionConfiguration(c)
 	if !ok {
 		return
 	}
@@ -265,7 +280,7 @@ func StopPaseoWorkspace(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid workspace ID."))
 		return
 	}
-	resp, err := config.request(c, http.MethodPost, "/internal/admin/workspaces/"+id+"/stop", nil)
+	resp, err := config.request(c, http.MethodPost, "/internal/admin/workspaces/"+id+"/stop", nil, nil)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to stop workspace."))
 		return
