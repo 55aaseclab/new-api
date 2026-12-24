@@ -21,8 +21,8 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ErrorState } from '@/components/error-state'
-import { LoadingState } from '@/components/loading-state'
 import { useStatus } from '@/hooks/use-status'
+import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/http-client'
 
 export function PaseoChat() {
@@ -50,6 +50,7 @@ export function PaseoChat() {
       ) {
         throw new Error(t('Unable to open chat'))
       }
+      url.searchParams.set('lang', toIntlLocale(language) ?? 'en')
       return url.href
     },
     enabled,
@@ -62,10 +63,9 @@ export function PaseoChat() {
 
   if (loading || (enabled && launch.isPending)) {
     return (
-      <LoadingState
-        className='h-full'
-        message={t('Preparing your chat link…')}
-      />
+      <div className='grid h-full place-items-center text-sm' role='status'>
+        {t('Starting the workspace…')}
+      </div>
     )
   }
   if (!enabled) {
