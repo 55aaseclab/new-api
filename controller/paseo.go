@@ -1,89 +1,19 @@
 package controller
 
 import (
-	"bytes"
-	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
-	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 )
-
-var (
-	paseoWorkspaceLabel = regexp.MustCompile(`^p-[0-9a-f]{24}$`)
-	paseoLaunchTicket   = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
-	paseoHTTPClient     = &http.Client{
-		Timeout: 8 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-)
-
-type paseoConfig struct {
-	bridge    *url.URL
-	token     string
-	workspace *url.URL
-}
-
-func paseoConfiguration() (paseoConfig, bool) {
-	bridge := paseoOrigin(os.Getenv("MT_PASEO_BRIDGE_URL"))
-	workspace := paseoOrigin(os.Getenv("MT_PASEO_WORKSPACE_ORIGIN"))
-	token := os.Getenv("MT_PASEO_BRIDGE_TOKEN")
-	if bridge == nil || workspace == nil || len(token) < 32 || strings.ContainsAny(token, " \t\r\n") {
-		return paseoConfig{}, false
-	}
-	// The workspace must be a DNS name because each user gets one child host.
-	if net.ParseIP(workspace.Hostname()) != nil {
-		return paseoConfig{}, false
-	}
-	bridge.Path = ""
-	return paseoConfig{bridge: bridge, token: token, workspace: workspace}, true
-}
-
-func paseoOrigin(raw string) *url.URL {
-	origin, err := url.Parse(raw)
-	if err != nil || origin.Hostname() == "" || origin.User != nil ||
-		origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" || origin.RawPath != "" ||
-		(origin.Path != "" && origin.Path != "/") {
-		return nil
-	}
-	if origin.Scheme == "https" {
-		return origin
-	}
-	host := strings.ToLower(origin.Hostname())
-	if origin.Scheme == "http" && (host == "localhost" || strings.HasSuffix(host, ".localhost") || net.ParseIP(host).IsLoopback()) {
-		return origin
-	}
-	return nil
-}
-
-func (config paseoConfig) acceptsLaunchURL(raw string) bool {
-	launch, err := url.Parse(raw)
-	if err != nil || launch.Scheme != config.workspace.Scheme || launch.Port() != config.workspace.Port() ||
-		launch.User != nil || launch.RawQuery != "" || launch.ForceQuery ||
-		launch.Path != "/__paseo/launch" || launch.RawPath != "" || launch.RawFragment != "" ||
-		!paseoLaunchTicket.MatchString(launch.Fragment) {
-		return false
-	}
-	suffix := "." + config.workspace.Hostname()
-	label, found := strings.CutSuffix(launch.Hostname(), suffix)
-	return found && paseoWorkspaceLabel.MatchString(label)
-}
 
 func LaunchPaseo(c *gin.Context) {
 	identity, ok := middleware.GetSessionAuthIdentity(c)
@@ -91,7 +21,7 @@ func LaunchPaseo(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("a dashboard login session is required"))
 		return
 	}
-	config, enabled := paseoConfiguration()
+	config, enabled := service.PaseoConfiguration()
 	if !enabled {
 		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Chat preset not found"))
 		return
@@ -105,40 +35,17 @@ func LaunchPaseo(c *gin.Context) {
 			return
 		}
 	}
-	group := strings.TrimSpace(os.Getenv("MT_PASEO_TOKEN_GROUP"))
-	if group != "" {
-		ownerGroup, err := model.GetUserGroup(identity.UserID, true)
-		if err != nil {
-			common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
-			return
-		}
-		if !service.GroupInUserUsableGroups(ownerGroup, group) || (group != "auto" && !ratio_setting.ContainsGroupRatio(group)) {
-			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("The configured Paseo model group is unavailable."))
-			return
-		}
-	}
-	userKey, err := model.GetOrCreatePaseoToken(identity.UserID, group)
-	if errors.Is(err, model.ErrPaseoTokenUnavailable) {
-		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Your Paseo API key is unavailable."))
-		return
-	}
-	if err != nil {
-		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
-		return
-	}
 	payload, err := common.Marshal(struct {
 		UserID   string `json:"user_id"`
 		Language string `json:"language"`
-		APIKey   string `json:"api_key"`
 	}{
 		UserID: strconv.Itoa(identity.UserID), Language: paseoLanguage(input.Language),
-		APIKey: "sk-" + userKey.GetFullKey(),
 	})
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
 		return
 	}
-	resp, err := config.request(c, http.MethodPost, "/internal/launch", nil, payload)
+	resp, err := config.Request(c.Request.Context(), http.MethodPost, "/internal/launch", nil, payload)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to open chat"))
 		return
@@ -154,7 +61,7 @@ func LaunchPaseo(c *gin.Context) {
 			StartupHandoff bool   `json:"startup_handoff,omitempty"`
 		}
 		err = common.DecodeJsonBody(io.LimitReader(resp.Body, 4097), &launch)
-		if err != nil || len(launch.URL) > 2048 || !config.acceptsLaunchURL(launch.URL) {
+		if err != nil || len(launch.URL) > 2048 || !config.AcceptsLaunchURL(launch.URL) {
 			common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to open chat"))
 			return
 		}
@@ -176,21 +83,6 @@ func paseoLanguage(language string) string {
 	default:
 		return "en"
 	}
-}
-
-func (config paseoConfig) request(c *gin.Context, method, path string, query url.Values, body []byte) (*http.Response, error) {
-	target := *config.bridge
-	target.Path = path
-	target.RawQuery = query.Encode()
-	req, err := http.NewRequestWithContext(c.Request.Context(), method, target.String(), bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+config.token)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	return paseoHTTPClient.Do(req)
 }
 
 type paseoContainer struct {
@@ -226,13 +118,13 @@ type paseoWorkspaceListing struct {
 	Workspaces []paseoWorkspace `json:"workspaces"`
 }
 
-func paseoSessionConfiguration(c *gin.Context) (paseoConfig, service.AuthIdentity, bool) {
+func paseoSessionConfiguration(c *gin.Context) (service.PaseoConfig, service.AuthIdentity, bool) {
 	identity, ok := middleware.GetSessionAuthIdentity(c)
 	if !ok {
 		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("a dashboard login session is required"))
-		return paseoConfig{}, service.AuthIdentity{}, false
+		return service.PaseoConfig{}, service.AuthIdentity{}, false
 	}
-	config, enabled := paseoConfiguration()
+	config, enabled := service.PaseoConfiguration()
 	if !enabled {
 		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Paseo is unavailable."))
 	}
@@ -250,7 +142,7 @@ func ListPaseoWorkspaces(c *gin.Context) {
 		owner = strconv.Itoa(identity.UserID)
 		query = url.Values{"user_id": {owner}}
 	}
-	resp, err := config.request(c, http.MethodGet, "/internal/admin/workspaces", query, nil)
+	resp, err := config.Request(c.Request.Context(), http.MethodGet, "/internal/admin/workspaces", query, nil)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Paseo is unavailable."))
 		return
@@ -279,11 +171,11 @@ func StopPaseoWorkspace(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
-	if !paseoWorkspaceLabel.MatchString(id) {
+	if !service.PaseoWorkspaceLabel.MatchString(id) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid workspace ID."))
 		return
 	}
-	resp, err := config.request(c, http.MethodPost, "/internal/admin/workspaces/"+id+"/stop", nil, nil)
+	resp, err := config.Request(c.Request.Context(), http.MethodPost, "/internal/admin/workspaces/"+id+"/stop", nil, nil)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to stop workspace."))
 		return

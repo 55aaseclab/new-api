@@ -3,6 +3,7 @@ package model
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -15,7 +16,7 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-func TestPaseoTokenDatabaseMatrix(t *testing.T) {
+func TestPaseoAccountingTokenDatabaseMatrix(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
 			var driver gorm.Dialector
@@ -43,9 +44,11 @@ func TestPaseoTokenDatabaseMatrix(t *testing.T) {
 			previousDB, previousType := DB, common.MainDatabaseType()
 			DB = db
 			common.SetMainDatabaseType(common.DatabaseType(dialect))
+			initCol()
 			t.Cleanup(func() {
 				DB = previousDB
 				common.SetMainDatabaseType(previousType)
+				initCol()
 				assert.NoError(t, db.Migrator().DropTable(&Token{}, &User{}))
 				assert.NoError(t, sqlDB.Close())
 			})
@@ -63,7 +66,7 @@ func TestPaseoTokenDatabaseMatrix(t *testing.T) {
 			for range launchers {
 				go func() {
 					<-start
-					token, err := GetOrCreatePaseoToken(owner.Id, "")
+					token, err := PaseoAccountingToken(owner.Id)
 					results <- result{token: token, err: err}
 				}()
 			}
@@ -80,18 +83,28 @@ func TestPaseoTokenDatabaseMatrix(t *testing.T) {
 				require.True(t, first.Key == launch.token.Key, "concurrent launch reused the issued credential")
 			}
 
-			require.NoError(t, db.Model(first).Update("expired_time", common.GetTimestamp()-1).Error)
-			rotated, err := GetOrCreatePaseoToken(owner.Id, "")
+			require.EqualValues(t, -1, first.ExpiredTime)
+			_, err = ValidateUserToken(first.Key)
+			require.ErrorIs(t, err, ErrTokenInvalid)
+			_, err = ValidateUserToken(strings.ToUpper(first.Key))
+			require.ErrorIs(t, err, ErrTokenInvalid)
+			_, err = GetTokenByIds(first.Id, owner.Id)
+			require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+			list, err := GetAllUserTokens(owner.Id, 0, 10)
 			require.NoError(t, err)
-			require.NotEqual(t, first.Id, rotated.Id)
-			require.True(t, first.Key != rotated.Key, "an expired key must be replaced")
-			var count int64
-			require.NoError(t, db.Model(&Token{}).Where("user_id = ?", owner.Id).Count(&count).Error)
-			require.EqualValues(t, 1, count)
-			require.ErrorIs(t, db.First(&Token{}, first.Id).Error, gorm.ErrRecordNotFound)
-
-			require.NoError(t, db.Model(rotated).Update("status", common.TokenStatusDisabled).Error)
-			_, err = GetOrCreatePaseoToken(owner.Id, "")
+			require.Empty(t, list)
+			search, count, err := SearchUserTokens(owner.Id, "", first.Key, 0, 10)
+			require.NoError(t, err)
+			require.Empty(t, search)
+			require.Zero(t, count)
+			keys, err := GetTokenKeysByIds([]int{first.Id}, owner.Id)
+			require.NoError(t, err)
+			require.Empty(t, keys)
+			deleted, err := BatchDeleteTokens([]int{first.Id}, owner.Id)
+			require.NoError(t, err)
+			require.Zero(t, deleted)
+			require.NoError(t, db.Model(first).Update("status", common.TokenStatusDisabled).Error)
+			_, err = PaseoAccountingToken(owner.Id)
 			require.ErrorIs(t, err, ErrPaseoTokenUnavailable)
 		})
 	}

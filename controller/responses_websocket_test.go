@@ -27,6 +27,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
@@ -40,6 +41,7 @@ var responsesWSTestUserSequence atomic.Int64
 
 func setupResponsesWSRequestTest(t *testing.T) (*model.User, *model.Token) {
 	t.Helper()
+	require.NoError(t, i18n.Init())
 	previousDB := model.DB
 	previousLogDB := model.LOG_DB
 	previousType := common.MainDatabaseType()
@@ -1427,4 +1429,121 @@ func TestResponsesWebSocketPreRoutingRejectionsFollowHealthClassification(t *tes
 			assert.Zero(t, successes)
 		})
 	}
+}
+
+func TestPaseoResponsesWSRevalidatesBoundWorkspace(t *testing.T) {
+	owner, _ := setupResponsesWSRequestTest(t)
+	autoGroups := setting.AutoGroups2JsonString()
+	usableGroups := setting.UserUsableGroups2JSONString()
+	groupRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(autoGroups))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(usableGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(groupRatios))
+	})
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt","claude-cyber","restricted"]`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"gpt":"GPT","claude-cyber":"Claude"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt":1,"claude-cyber":1,"restricted":1}`))
+	const workspaceID = "p-0123456789abcdef01234567"
+	const podUID = "synthetic-pod-uid"
+	const projectedToken = "synthetic-workload-token"
+	bridgeToken := strings.Repeat("b", 32)
+	var revoked atomic.Bool
+	var verifications atomic.Int32
+	var handshakes atomic.Int32
+	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/internal/model/identity", r.URL.Path)
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "Bearer "+bridgeToken, r.Header.Get("Authorization"))
+		var request map[string]string
+		assert.NoError(t, common.DecodeJson(r.Body, &request))
+		if request["token"] != "" {
+			assert.Equal(t, map[string]string{"token": projectedToken}, request)
+			handshakes.Add(1)
+		} else {
+			assert.Equal(t, map[string]string{"workspace_id": workspaceID, "pod_uid": podUID}, request)
+			verifications.Add(1)
+			if revoked.Load() {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+		}
+		fmt.Fprintf(w, `{"workspace_id":%q,"pod_uid":%q,"user_id":"%d"}`, workspaceID, podUID, owner.Id)
+	}))
+	t.Cleanup(bridge.Close)
+	t.Setenv("MT_PASEO_BRIDGE_URL", bridge.URL)
+	t.Setenv("MT_PASEO_BRIDGE_TOKEN", bridgeToken)
+	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "https://workspaces.example.test")
+	t.Setenv("MT_PASEO_TOKEN_GROUP", "restricted")
+
+	var runner relay.ResponsesWSRequestRunner
+	engine := gin.New()
+	engine.GET("/v1/responses", middleware.TokenAuth(), func(c *gin.Context) {
+		assert.Empty(t, c.GetHeader("Authorization"))
+		runner = newResponsesWSRequestRunner(c)
+	})
+	engine.POST("/v1/images/edits", middleware.TokenAuth(), func(c *gin.Context) {
+		assert.Equal(t, owner.Id, c.GetInt("id"))
+		assert.Positive(t, c.GetInt("token_id"))
+		assert.Empty(t, c.GetHeader("X-Api-Key"))
+		assert.Empty(t, c.Query("key"))
+		c.Status(http.StatusNoContent)
+	})
+	engine.POST("/v1/other", middleware.TokenAuth(), func(c *gin.Context) {
+		t.Error("unexpected relay dispatch outside the workspace protocol allowlist")
+	})
+
+	image := httptest.NewRequest(http.MethodPost, "/v1/images/edits?key=synthetic-override", nil)
+	image.Header.Set("Authorization", "Paseo-Workspace "+projectedToken)
+	image.Header.Set("X-Api-Key", "synthetic-other-authorization")
+	result := httptest.NewRecorder()
+	engine.ServeHTTP(result, image)
+	require.Equal(t, http.StatusNoContent, result.Code)
+
+	request := httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+	request.Header.Set("Authorization", "Paseo-Workspace "+projectedToken)
+	result = httptest.NewRecorder()
+	engine.ServeHTTP(result, request)
+	require.Equal(t, http.StatusOK, result.Code)
+	require.NotNil(t, runner)
+
+	turn := func() *http.Request {
+		return httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"synthetic"}`))
+	}
+	var accountingID int
+	err := runner(turn(), "paseo-first-turn", func(c *gin.Context) *types.NewAPIError {
+		assert.Equal(t, owner.Id, c.GetInt("id"))
+		assert.Empty(t, c.GetHeader("Authorization"))
+		assert.Equal(t, "auto", common.GetContextKeyString(c, constant.ContextKeyUsingGroup))
+		assert.Equal(t, "auto", common.GetContextKeyString(c, constant.ContextKeyTokenGroup))
+		ownerGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+		assert.Equal(t, "default", ownerGroup)
+		assert.Equal(t, []string{"gpt", "claude-cyber"}, service.GetRequestAutoGroups(c, ownerGroup))
+		accountingID = c.GetInt("token_id")
+		return nil
+	})
+	require.Nil(t, err)
+	require.Positive(t, accountingID)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"gpt":"GPT"}`))
+	err = runner(turn(), "paseo-permission-change", func(c *gin.Context) *types.NewAPIError {
+		assert.Equal(t, accountingID, c.GetInt("token_id"))
+		assert.Equal(t, []string{"gpt"}, service.GetRequestAutoGroups(c, "default"))
+		return nil
+	})
+	require.Nil(t, err)
+	revoked.Store(true)
+	err = runner(turn(), "paseo-revoked-turn", func(c *gin.Context) *types.NewAPIError {
+		t.Error("revoked workspace reached relay")
+		return nil
+	})
+	require.NotNil(t, err)
+	require.Equal(t, http.StatusUnauthorized, err.StatusCode)
+
+	invalid := httptest.NewRequest(http.MethodPost, "/v1/other", nil)
+	invalid.Header.Set("Authorization", "Paseo-Workspace "+projectedToken)
+	result = httptest.NewRecorder()
+	engine.ServeHTTP(result, invalid)
+	require.Equal(t, http.StatusForbidden, result.Code)
+	require.EqualValues(t, 2, handshakes.Load())
+	require.EqualValues(t, 3, verifications.Load())
 }

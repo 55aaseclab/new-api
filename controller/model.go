@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
@@ -230,7 +231,7 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	}, nil
 }
 
-func ListModels(c *gin.Context, modelType int) {
+func entitledModelNames(c *gin.Context, claudeOnly bool) ([]string, []string, error) {
 	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
 	if !acceptUnsetRatioModel {
 		userId := c.GetInt("id")
@@ -245,11 +246,7 @@ func ListModels(c *gin.Context, modelType int) {
 	userModelNames := make([]string, 0)
 	groups, err := getModelListGroups(c)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "get user group failed",
-		})
-		return
+		return nil, nil, err
 	}
 	ownerGroups := groups.ownerGroups
 	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
@@ -265,6 +262,9 @@ func ListModels(c *gin.Context, modelType int) {
 	}
 	models := service.GetGroupsEnabledModels(ownerGroups)
 	for _, modelName := range models {
+		if claudeOnly && !strings.HasPrefix(modelName, "claude-") {
+			continue
+		}
 		if modelLimitEnable {
 			matchingName := ratio_setting.RoutingMatchModelName(modelName)
 			if !tokenModelLimit[modelName] && !tokenModelLimit[matchingName] {
@@ -275,6 +275,19 @@ func ListModels(c *gin.Context, modelType int) {
 			continue
 		}
 		userModelNames = append(userModelNames, modelName)
+	}
+	return userModelNames, ownerGroups, nil
+}
+
+func ListModels(c *gin.Context, modelType int) {
+	claudeOnly := modelType == constant.ChannelTypeAnthropic && middleware.IsPaseoModelContext(c.Request.Context())
+	userModelNames, ownerGroups, err := entitledModelNames(c, claudeOnly)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": "get user group failed",
+		})
+		return
 	}
 
 	ownerByModel := map[string]string{}
@@ -290,12 +303,7 @@ func ListModels(c *gin.Context, modelType int) {
 	case constant.ChannelTypeAnthropic:
 		useranthropicModels := make([]dto.AnthropicModel, len(userOpenAiModels))
 		for i, model := range userOpenAiModels {
-			useranthropicModels[i] = dto.AnthropicModel{
-				ID:          model.Id,
-				CreatedAt:   time.Unix(int64(model.Created), 0).UTC().Format(time.RFC3339),
-				DisplayName: model.Id,
-				Type:        "model",
-			}
+			useranthropicModels[i] = anthropicCatalogModel(model)
 		}
 		firstID := ""
 		lastID := ""
@@ -327,6 +335,15 @@ func ListModels(c *gin.Context, modelType int) {
 			"data":    userOpenAiModels,
 			"object":  "list",
 		})
+	}
+}
+
+func anthropicCatalogModel(model dto.OpenAIModels) dto.AnthropicModel {
+	return dto.AnthropicModel{
+		ID:          model.Id,
+		CreatedAt:   time.Unix(int64(model.Created), 0).UTC().Format(time.RFC3339),
+		DisplayName: model.Id,
+		Type:        "model",
 	}
 }
 
@@ -362,15 +379,27 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
+	if modelType == constant.ChannelTypeAnthropic && middleware.IsPaseoModelContext(c.Request.Context()) {
+		models, _, err := entitledModelNames(c, true)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"type": "error", "error": gin.H{"type": "api_error", "message": "Unable to retrieve the model."},
+			})
+			return
+		}
+		if !slices.Contains(models, modelId) {
+			c.JSON(http.StatusNotFound, gin.H{
+				"type": "error", "error": gin.H{"type": "not_found_error", "message": "Model not found."},
+			})
+			return
+		}
+		c.JSON(http.StatusOK, anthropicCatalogModel(buildOpenAIModel(modelId, nil)))
+		return
+	}
 	if aiModel, ok := openAIModelsMap[modelId]; ok {
 		switch modelType {
 		case constant.ChannelTypeAnthropic:
-			c.JSON(200, dto.AnthropicModel{
-				ID:          aiModel.Id,
-				CreatedAt:   time.Unix(int64(aiModel.Created), 0).UTC().Format(time.RFC3339),
-				DisplayName: aiModel.Id,
-				Type:        "model",
-			})
+			c.JSON(200, anthropicCatalogModel(aiModel))
 		default:
 			c.JSON(200, aiModel)
 		}

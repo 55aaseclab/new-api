@@ -143,6 +143,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	t.Setenv("MT_PASEO_BRIDGE_URL", bridge.URL)
 	t.Setenv("MT_PASEO_BRIDGE_TOKEN", token)
 	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "https://workspaces.example.test")
+	t.Setenv("MT_PASEO_TOKEN_GROUP", "retired-fixed-group")
 
 	router := gin.New()
 	const adminPath = "/api/paseo/admin/workspaces"
@@ -151,7 +152,6 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	router.GET(inventoryPath, middleware.DisableCache(), middleware.UserAuth(), ListPaseoWorkspaces)
 	router.GET(adminPath, middleware.DisableCache(), middleware.AdminAuth(), ListPaseoWorkspaces)
 	router.POST(adminPath+"/:id/stop", middleware.DisableCache(), middleware.AdminAuth(), StopPaseoWorkspace)
-	keys := map[string]string{}
 	for _, tc := range []struct {
 		name     string
 		access   string
@@ -190,12 +190,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 				case payload := <-received:
 					assert.Equal(t, tc.user, payload.UserID)
 					assert.Equal(t, "zh-CN", payload.Language)
-					assert.True(t, strings.HasPrefix(payload.APIKey, "sk-paseo."))
-					assert.NotContains(t, recorder.Body.String(), payload.APIKey)
-					if original := keys[tc.user]; original != "" {
-						assert.Equal(t, original, payload.APIKey)
-					}
-					keys[tc.user] = payload.APIKey
+					assert.Empty(t, payload.APIKey)
 				default:
 					t.Error("expected the bridge to receive the authenticated user ID")
 				}
@@ -208,11 +203,9 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			}
 		})
 	}
-	require.NotEqual(t, keys[userIDs[0]], keys[userIDs[1]])
-	require.NotEqual(t, keys[userIDs[0]], keys[userIDs[2]])
 	var count int64
 	require.NoError(t, db.Model(&model.Token{}).Count(&count).Error)
-	assert.EqualValues(t, 3, count)
+	assert.Zero(t, count)
 
 	for _, tc := range []struct {
 		token string
@@ -362,10 +355,10 @@ func TestPaseoLaunchURLPolicy(t *testing.T) {
 	t.Setenv("MT_PASEO_BRIDGE_URL", "http://127.0.0.1:8765")
 	t.Setenv("MT_PASEO_BRIDGE_TOKEN", strings.Repeat("t", 32))
 	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "http://localhost:8765")
-	config, enabled := paseoConfiguration()
+	config, enabled := service.PaseoConfiguration()
 	require.True(t, enabled)
 	const validHost = "http://p-0123456789abcdef01234567.localhost:8765"
-	assert.True(t, config.acceptsLaunchURL(validHost+"/__paseo/launch#"+ticket))
+	assert.True(t, config.AcceptsLaunchURL(validHost+"/__paseo/launch#"+ticket))
 	for _, invalid := range []string{
 		"http://localhost:8765/__paseo/launch#" + ticket,
 		"http://p-0123456789abcdef01234567.localhost:9999/__paseo/launch#" + ticket,
@@ -374,21 +367,21 @@ func TestPaseoLaunchURLPolicy(t *testing.T) {
 		validHost + "/__paseo/launch",
 		validHost + "/__paseo/launch#invalid",
 	} {
-		assert.False(t, config.acceptsLaunchURL(invalid), invalid)
+		assert.False(t, config.AcceptsLaunchURL(invalid), invalid)
 	}
 	t.Setenv("MT_PASEO_BRIDGE_URL", "http://bridge.example.test")
-	_, enabled = paseoConfiguration()
+	_, enabled = service.PaseoConfiguration()
 	assert.False(t, enabled)
 
 	t.Setenv("MT_PASEO_BRIDGE_URL", "http://bridge.paseo.localhost:8765")
 	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "http://workspaces.paseo.localhost:8765")
-	config, enabled = paseoConfiguration()
+	config, enabled = service.PaseoConfiguration()
 	require.True(t, enabled)
 	const sameSiteHost = "http://p-0123456789abcdef01234567.workspaces.paseo.localhost:8765"
-	assert.True(t, config.acceptsLaunchURL(sameSiteHost+"/__paseo/launch#"+ticket))
-	assert.False(t, config.acceptsLaunchURL(validHost+"/__paseo/launch#"+ticket))
+	assert.True(t, config.AcceptsLaunchURL(sameSiteHost+"/__paseo/launch#"+ticket))
+	assert.False(t, config.AcceptsLaunchURL(validHost+"/__paseo/launch#"+ticket))
 
 	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "http://workspaces.paseo.localhost.example.test:8765")
-	_, enabled = paseoConfiguration()
+	_, enabled = service.PaseoConfiguration()
 	assert.False(t, enabled)
 }
