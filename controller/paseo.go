@@ -150,7 +150,8 @@ func LaunchPaseo(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("Paseo is stopping. Please try again shortly."))
 	case http.StatusOK:
 		var launch struct {
-			URL string `json:"url"`
+			URL            string `json:"url"`
+			StartupHandoff bool   `json:"startup_handoff,omitempty"`
 		}
 		err = common.DecodeJsonBody(io.LimitReader(resp.Body, 4097), &launch)
 		if err != nil || len(launch.URL) > 2048 || !config.acceptsLaunchURL(launch.URL) {

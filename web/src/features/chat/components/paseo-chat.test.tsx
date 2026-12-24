@@ -71,11 +71,60 @@ describe('Paseo chat', () => {
       'https://p-synthetic.workspaces.example.test/__paseo/launch?lang=zh-CN#synthetic-ticket'
     )
     expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer')
+    expect(screen.queryByRole('status')).toBeNull()
     expect(mocks.post).toHaveBeenCalledWith(
       '/api/paseo/launch',
       { language: 'zhCN' },
       expect.objectContaining({ skipErrorHandler: true })
     )
+  })
+
+  it('keeps the same status through iframe loads and reveals only the matching frame', async () => {
+    const origin = 'https://workspace.example.test'
+    mocks.post.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          url: `${origin}/__paseo/launch#synthetic-ticket`,
+          startup_handoff: true,
+        },
+      },
+    })
+    renderPaseo()
+
+    const status = screen.getByRole('status')
+    const frame = (await screen.findByTitle('Paseo')) as HTMLIFrameElement
+    const sendStartup = (
+      state: string,
+      sender = frame.contentWindow,
+      senderOrigin = origin
+    ) => {
+      fireEvent(
+        window,
+        new MessageEvent('message', {
+          origin: senderOrigin,
+          source: sender,
+          data: { type: 'mt-paseo:startup', state },
+        })
+      )
+    }
+    fireEvent.load(frame)
+    fireEvent.load(frame)
+    sendStartup('ready', frame.contentWindow, 'https://other.example.test')
+    sendStartup('ready', window)
+    expect(screen.getByRole('status')).toBe(status)
+    expect(frame).toHaveAttribute('inert')
+
+    sendStartup('error')
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(frame).not.toHaveAttribute('inert')
+
+    sendStartup('starting')
+    expect(screen.getByRole('status')).toBeVisible()
+    sendStartup('ready')
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByTitle('Paseo')).toBe(frame)
+    expect(frame).not.toHaveAttribute('inert')
   })
 
   it('gets a new launch when the gateway language changes', async () => {

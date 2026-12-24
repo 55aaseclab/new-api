@@ -130,7 +130,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		received <- payload
 		switch action {
 		case "success":
-			w.Write([]byte(`{"url":"https://p-0123456789abcdef01234567.workspaces.example.test/__paseo/launch#` + strings.Repeat("a", 43) + `"}`))
+			w.Write([]byte(`{"url":"https://p-0123456789abcdef01234567.workspaces.example.test/__paseo/launch#` + strings.Repeat("a", 43) + `","startup_handoff":true}`))
 		case "foreign origin":
 			w.Write([]byte(`{"url":"https://workspaces.example.test.evil.test/__paseo/launch#` + strings.Repeat("a", 43) + `"}`))
 		case "stopping":
@@ -202,6 +202,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			}
 			if tc.expected == http.StatusOK {
 				assert.Contains(t, recorder.Body.String(), "/__paseo/launch#")
+				assert.Contains(t, recorder.Body.String(), `"startup_handoff":true`)
 			} else {
 				assert.NotContains(t, recorder.Body.String(), "/__paseo/launch#")
 			}
