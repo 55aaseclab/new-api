@@ -18,8 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute } from '@tanstack/react-router'
 
-import { PaseoChat } from '@/features/chat/components/paseo-chat'
-
 export const Route = createFileRoute('/_authenticated/chat/paseo')({
-  component: PaseoChat,
+  // AuthenticatedLayout keeps the workspace iframe across route changes.
+  component: () => null,
 })
