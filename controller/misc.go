@@ -46,7 +46,7 @@ func GetStatus(c *gin.Context) {
 	defer common.OptionMapRWMutex.RUnlock()
 
 	legalSetting := system_setting.GetLegalSettings()
-	_, paseoEnabled := paseoConfiguration()
+	_, paseoEnabled := service.PaseoConfiguration()
 
 	data := gin.H{
 		"version":                     common.Version,
