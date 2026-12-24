@@ -63,8 +63,11 @@ describe('Paseo chat', () => {
     })
     renderPaseo()
 
+    expect(screen.getByText('Starting the workspace…')).toBeVisible()
     const frame = await screen.findByTitle('Paseo')
-    expect(frame.getAttribute('src')).toBe(url)
+    expect(frame.getAttribute('src')).toBe(
+      'https://p-synthetic.workspaces.example.test/__paseo/launch?lang=zh-CN#synthetic-ticket'
+    )
     expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer')
     expect(mocks.post).toHaveBeenCalledWith(
       '/api/paseo/launch',
@@ -91,7 +94,10 @@ describe('Paseo chat', () => {
         <PaseoChat />
       </QueryClientProvider>
     )
-    await screen.findByTitle('Paseo')
+    const frame = await screen.findByTitle('Paseo')
+    expect(frame.getAttribute('src')).toBe(
+      'https://workspace.example.test/?lang=zh-TW'
+    )
     expect(mocks.post).toHaveBeenLastCalledWith(
       '/api/paseo/launch',
       { language: 'zhTW' },
