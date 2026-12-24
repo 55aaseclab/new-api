@@ -16,12 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useRouterState } from '@tanstack/react-router'
+import { useState } from 'react'
+
 import { CommandMenu } from '@/components/command-menu'
 import { AnimatedOutlet } from '@/components/page-transition'
 import { SkipToMain } from '@/components/skip-to-main'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { LayoutProvider } from '@/context/layout-provider'
 import { SearchProvider } from '@/context/search-provider'
+import { PaseoChat } from '@/features/chat/components/paseo-chat'
 import { getCookie } from '@/lib/cookies'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -33,11 +37,28 @@ type AuthenticatedLayoutProps = {
   children?: React.ReactNode
 }
 
+function PaseoWorkspace({ active }: { active: boolean }) {
+  const [visited, setVisited] = useState(active)
+  if (active && !visited) setVisited(true)
+  if (!visited) return null
+
+  // Keep the iframe in the same DOM position when another route is active.
+  return (
+    <div className='h-full' hidden={!active} inert={!active}>
+      <PaseoChat />
+    </div>
+  )
+}
+
 export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
   const defaultOpen = getCookie('sidebar_state') !== 'false'
-  const signedIn = useAuthStore((s) => !!s.auth.user)
+  const userId = useAuthStore((s) => s.auth.user?.id)
+  const sessionId = useAuthStore((s) => s.auth.session?.sid)
+  const paseoActive = useRouterState({
+    select: (s) => s.matches.at(-1)?.routeId === '/_authenticated/chat/paseo',
+  })
   // Unmount pages on sign-out, otherwise their queries refetch and toast "Session expired!" / "invalid access token"
-  if (!signedIn) return null
+  if (userId === undefined) return null
 
   return (
     <LayoutProvider>
@@ -55,7 +76,15 @@ export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
                 'peer-data-[variant=inset]:h-[calc(100svh-var(--app-header-height,0px)-(var(--spacing)*4))]'
               )}
             >
-              {props.children ?? <AnimatedOutlet />}
+              {props.children ?? (
+                <>
+                  {!paseoActive && <AnimatedOutlet />}
+                  <PaseoWorkspace
+                    key={`${userId}:${sessionId ?? ''}`}
+                    active={paseoActive}
+                  />
+                </>
+              )}
             </SidebarInset>
           </div>
         </SidebarProvider>
