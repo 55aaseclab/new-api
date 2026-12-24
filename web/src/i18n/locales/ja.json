@@ -11,6 +11,7 @@
     "Container status unavailable": "コンテナ状態は未報告",
     "Executor container": "実行コンテナ",
     "Container details": "コンテナの詳細",
+    "Pod IP": "Pod IP",
     "Readiness": "準備状態",
     "Restart count": "再起動回数",
     "CPU usage / limit": "CPU 使用量 / 上限",

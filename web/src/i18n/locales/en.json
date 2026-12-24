@@ -11,6 +11,7 @@
     "Container status unavailable": "Container status unavailable",
     "Executor container": "Executor container",
     "Container details": "Container details",
+    "Pod IP": "Pod IP",
     "Readiness": "Readiness",
     "Restart count": "Restart count",
     "CPU usage / limit": "CPU usage / limit",

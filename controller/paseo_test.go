@@ -86,7 +86,33 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		if r.URL.Path == "/internal/admin/workspaces" {
 			assert.Equal(t, http.MethodGet, r.Method)
 			inventoryRequests <- r.URL.RawQuery
-			w.Write([]byte(`{"workspaces":[{"id":"p-0123456789abcdef01234567","user_id":"2","state":"ready","started_at":91,"last_active_at":121,"containers":[{"name":"paseo","state":"running","cpu_limit":"500m","memory_used_bytes":255,"password":"internal-only"},{"name":"provider-executor","state":"waiting","last_exit_reason":"OOMKilled"}],"storage_limit":"5Gi","storage_used_bytes":42,"remainingSeconds":60,"api_key":"unexpected-credential-from-upstream"},{"id":"p-fedcba9876543210fedcba98","user_id":"10","state":"stopped","storage_used_bytes":0,"storage_sampled_at":1797980400}],"limits":{"maxRunning":2,"maxWorkspaces":8}}`))
+			w.Write([]byte(`{
+				"workspaces": [
+					{
+						"id": "p-0123456789abcdef01234567", "user_id": "2", "state": "ready",
+						"node_name": "worker-01", "pod_ip": "192.0.2.10",
+						"started_at": 91, "last_active_at": 121,
+						"containers": [
+							{
+								"name": "paseo", "state": "running", "cpu_limit": "500m",
+								"cpu_usage_millicores": 23.375, "memory_used_bytes": 255,
+								"password": "internal-only"
+							},
+							{
+								"name": "provider-executor", "state": "waiting",
+								"cpu_usage_millicores": 0.878, "last_exit_reason": "OOMKilled"
+							}
+						],
+						"storage_limit": "5Gi", "storage_used_bytes": 42, "remainingSeconds": 60,
+						"api_key": "unexpected-credential-from-upstream"
+					},
+					{
+						"id": "p-fedcba9876543210fedcba98", "user_id": "10", "state": "stopped",
+						"storage_used_bytes": 0, "storage_sampled_at": 1797980400
+					}
+				],
+				"limits": {"maxRunning": 2, "maxWorkspaces": 8}
+			}`))
 			return
 		}
 		assert.Equal(t, http.MethodPost, r.Method)
@@ -209,6 +235,8 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			assert.Contains(t, recorder.Body.String(), `"name":"provider-executor"`)
 			assert.Contains(t, recorder.Body.String(), `"last_exit_reason":"OOMKilled"`)
 			assert.Contains(t, recorder.Body.String(), `"cpu_limit":"500m"`)
+			assert.Contains(t, recorder.Body.String(), `"cpu_usage_millicores":23.375`)
+			assert.Contains(t, recorder.Body.String(), `"cpu_usage_millicores":0.878`)
 			assert.Contains(t, recorder.Body.String(), `"memory_used_bytes":255`)
 			assert.Contains(t, recorder.Body.String(), `"storage_used_bytes":42`)
 			var inventory struct {
@@ -218,6 +246,10 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			}
 			require.NoError(t, common.UnmarshalJsonStr(recorder.Body.String(), &inventory))
 			require.Len(t, inventory.Data.Workspaces, 2)
+			assert.Equal(t, "worker-01", inventory.Data.Workspaces[0]["node_name"])
+			assert.Equal(t, "192.0.2.10", inventory.Data.Workspaces[0]["pod_ip"])
+			assert.NotContains(t, inventory.Data.Workspaces[1], "node_name")
+			assert.NotContains(t, inventory.Data.Workspaces[1], "pod_ip")
 			assert.NotContains(t, inventory.Data.Workspaces[0], "storage_sampled_at")
 			assert.EqualValues(t, 0, inventory.Data.Workspaces[1]["storage_used_bytes"])
 			assert.EqualValues(t, 1797980400, inventory.Data.Workspaces[1]["storage_sampled_at"])
@@ -267,6 +299,14 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 					owners = append(owners, workspace.UserID)
 				}
 				assert.Equal(t, tc.owners, owners)
+				if tc.query == "user_id="+userIDs[1] {
+					assert.Contains(t, recorder.Body.String(), `"node_name":"worker-01"`)
+					assert.Contains(t, recorder.Body.String(), `"pod_ip":"192.0.2.10"`)
+				}
+				if len(tc.owners) == 0 {
+					assert.NotContains(t, recorder.Body.String(), "worker-01")
+					assert.NotContains(t, recorder.Body.String(), "192.0.2.10")
+				}
 			}
 		})
 	}
