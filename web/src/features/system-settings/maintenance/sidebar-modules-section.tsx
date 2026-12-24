@@ -96,6 +96,10 @@ export function SidebarModulesSection({
         title: t('Chat'),
         description: t('Access previous conversations and start new ones.'),
       },
+      paseo: {
+        title: t('Paseo'),
+        description: t('Open a Paseo workspace.'),
+      },
     },
     console: {
       detail: {

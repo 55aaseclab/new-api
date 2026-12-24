@@ -26,6 +26,7 @@
     "Stopping ends current tasks and keeps the workspace files.": "L’arrêt met fin aux tâches en cours et conserve les fichiers de l’espace de travail.",
     "Unable to stop workspace.": "Impossible d’arrêter l’espace de travail.",
     "Paseo": "Paseo",
+    "Open a Paseo workspace.": "Ouvrir un espace de travail Paseo.",
     "Paseo is unavailable.": "Paseo est indisponible.",
     "Invalid workspace ID.": "ID d’espace de travail invalide.",
     "Workspace not found.": "Espace de travail introuvable.",

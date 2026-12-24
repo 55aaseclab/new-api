@@ -26,6 +26,7 @@
     "Stopping ends current tasks and keeps the workspace files.": "Thao tác dừng kết thúc các tác vụ hiện tại và giữ lại tệp.",
     "Unable to stop workspace.": "Không thể dừng không gian làm việc.",
     "Paseo": "Paseo",
+    "Open a Paseo workspace.": "Mở không gian làm việc Paseo.",
     "Paseo is unavailable.": "Paseo không khả dụng.",
     "Invalid workspace ID.": "ID không gian làm việc không hợp lệ.",
     "Workspace not found.": "Không tìm thấy không gian làm việc.",

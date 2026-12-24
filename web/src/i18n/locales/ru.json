@@ -26,6 +26,7 @@
     "Stopping ends current tasks and keeps the workspace files.": "Остановка прервёт текущие задачи. Файлы сохранятся.",
     "Unable to stop workspace.": "Не удалось остановить рабочее пространство.",
     "Paseo": "Paseo",
+    "Open a Paseo workspace.": "Открыть рабочую область Paseo.",
     "Paseo is unavailable.": "Paseo недоступен.",
     "Invalid workspace ID.": "Недопустимый ID рабочего пространства.",
     "Workspace not found.": "Рабочее пространство не найдено.",
