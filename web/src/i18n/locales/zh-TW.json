@@ -25,6 +25,7 @@
     "Stop workspace": "停止工作區",
     "Stopping ends current tasks and keeps the workspace files.": "停止後，正在執行的任務會結束，工作區檔案會保留。",
     "Unable to stop workspace.": "無法停止工作區。",
+    "Paseo": "Paseo",
     "Paseo is unavailable.": "Paseo 暫時無法使用。",
     "Invalid workspace ID.": "工作區 ID 無效。",
     "Workspace not found.": "找不到工作區。",

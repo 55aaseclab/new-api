@@ -25,6 +25,7 @@
     "Stop workspace": "ワークスペースを停止",
     "Stopping ends current tasks and keeps the workspace files.": "停止すると実行中のタスクが終了し、ファイルは保持されます。",
     "Unable to stop workspace.": "ワークスペースを停止できません。",
+    "Paseo": "Paseo",
     "Paseo is unavailable.": "Paseo は利用できません。",
     "Invalid workspace ID.": "無効なワークスペース ID です。",
     "Workspace not found.": "ワークスペースが見つかりません。",

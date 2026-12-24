@@ -60,6 +60,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const { t } = useTranslation()
   const { status } = useStatus()
   const financeEnabled = status?.finance_enabled !== false
+  const paseoEnabled = status?.paseo_enabled === true
   const personalItems: NavItem[] = [
     {
       title: t('Wallet'),
@@ -75,7 +76,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           },
         ]
       : []),
-    ...(status?.paseo_enabled
+    ...(paseoEnabled
       ? [
           {
             title: t('Workspaces'),
@@ -112,6 +113,9 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             icon: MessageSquare,
             type: 'chat-presets',
           },
+          ...(paseoEnabled
+            ? [{ title: t('Paseo'), url: '/chat/paseo', icon: IconPaseo }]
+            : []),
         ],
       },
       {
