@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -92,6 +92,9 @@ func authenticatePaseoRelay(c *gin.Context) bool {
 	}
 
 	userID, _ := strconv.Atoi(identity.UserID)
+	if loadRelayUserContext(c, userID) == nil {
+		return true
+	}
 	accounting, err := model.PaseoAccountingToken(userID)
 	if err != nil {
 		status := http.StatusInternalServerError
@@ -101,8 +104,12 @@ func authenticatePaseoRelay(c *gin.Context) bool {
 		abortPaseoRelay(c, status)
 		return true
 	}
-	accounting.Group = strings.TrimSpace(os.Getenv("MT_PASEO_TOKEN_GROUP"))
-	if !setupRelayTokenContext(c, accounting, nil) {
+	// Every workspace inherits the configured Auto groups. Channel selection and
+	// model discovery filter those groups against the owner's current permissions.
+	accounting.Group = "auto"
+	accounting.AutoGroups = ""
+	common.SetContextKey(c, constant.ContextKeyUsingGroup, accounting.Group)
+	if err := SetupContextForToken(c, accounting); err != nil {
 		return true
 	}
 

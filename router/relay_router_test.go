@@ -13,6 +13,10 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/plugins"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -90,6 +94,118 @@ func TestListModelsSupportsOpenAIAndGeminiAuthentication(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWorkspaceAnthropicCatalogUsesPermittedAutoGroups(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, i18n.Init())
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}))
+	autoGroups := setting.AutoGroups2JsonString()
+	usableGroups := setting.UserUsableGroups2JSONString()
+	groupRatios := ratio_setting.GroupRatio2JSONString()
+	defaultAuto := setting.DefaultUseAutoGroup
+	selfUse := operation_setting.SelfUseModeEnabled
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(autoGroups))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(usableGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(groupRatios))
+		setting.DefaultUseAutoGroup = defaultAuto
+		operation_setting.SelfUseModeEnabled = selfUse
+	})
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt","claude-cyber","restricted"]`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"gpt":"GPT","claude-cyber":"Claude"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt":1,"claude-cyber":1,"restricted":1}`))
+	setting.DefaultUseAutoGroup = false
+	operation_setting.SelfUseModeEnabled = true
+	t.Setenv("MT_PASEO_TOKEN_GROUP", "default")
+
+	const claudeModel = "claude-opus-5-6"
+	const haikuModel = "claude-haiku-test"
+	const openAIModel = "gpt-sol-test"
+	const imageModel = "gpt-image-test"
+	const restrictedModel = "claude-restricted-test"
+	user := model.User{Username: "paseo-catalog-user", Status: common.UserStatusEnabled, Group: "default", Quota: 100}
+	require.NoError(t, model.DB.Create(&user).Error)
+	require.NoError(t, model.DB.Create(&model.Token{
+		UserId: user.Id, Key: "ordinarycatalogkey", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true,
+	}).Error)
+	require.NoError(t, model.DB.Create(&[]model.Ability{
+		{Group: "default", Model: openAIModel, ChannelId: 1, Enabled: true},
+		{Group: "gpt", Model: openAIModel, ChannelId: 1, Enabled: true},
+		{Group: "gpt", Model: imageModel, ChannelId: 1, Enabled: true},
+		{Group: "claude-cyber", Model: claudeModel, ChannelId: 1, Enabled: true},
+		{Group: "claude-cyber", Model: haikuModel, ChannelId: 1, Enabled: true},
+		{Group: "restricted", Model: restrictedModel, ChannelId: 1, Enabled: true},
+	}).Error)
+	bridgeToken := strings.Repeat("b", 32)
+	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/internal/model/identity", r.URL.Path)
+		assert.Equal(t, "Bearer "+bridgeToken, r.Header.Get("Authorization"))
+		fmt.Fprintf(w, `{"workspace_id":"p-0123456789abcdef01234567","pod_uid":"synthetic-pod-uid","user_id":"%d"}`, user.Id)
+	}))
+	t.Cleanup(bridge.Close)
+	t.Setenv("MT_PASEO_BRIDGE_URL", bridge.URL)
+	t.Setenv("MT_PASEO_BRIDGE_TOKEN", bridgeToken)
+	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "https://workspaces.example.test")
+	engine := gin.New()
+	SetRelayRouter(engine)
+
+	get := func(path string, workspace, anthropic bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if workspace {
+			req.Header.Set("Authorization", "Paseo-Workspace synthetic-workload-token")
+		} else {
+			req.Header.Set("X-Api-Key", "ordinarycatalogkey")
+		}
+		if anthropic {
+			req.Header.Set("Anthropic-Version", "2023-06-01")
+		}
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, req)
+		return response
+	}
+	response := get("/v1/models", true, true)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var catalog struct {
+		Data    []dto.AnthropicModel `json:"data"`
+		FirstID string               `json:"first_id"`
+		LastID  string               `json:"last_id"`
+		HasMore *bool                `json:"has_more"`
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &catalog))
+	require.NotNil(t, catalog.HasMore)
+	assert.False(t, *catalog.HasMore)
+	require.Len(t, catalog.Data, 2)
+	assert.Equal(t, catalog.Data[0].ID, catalog.FirstID)
+	assert.Equal(t, catalog.Data[1].ID, catalog.LastID)
+	assert.ElementsMatch(t, []string{claudeModel, haikuModel}, []string{catalog.FirstID, catalog.LastID})
+	for _, listed := range catalog.Data {
+		assert.Equal(t, "model", listed.Type)
+		assert.Equal(t, listed.ID, listed.DisplayName)
+		assert.NotEmpty(t, listed.CreatedAt)
+	}
+
+	response = get("/v1/models/"+claudeModel, true, true)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var single dto.AnthropicModel
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &single))
+	assert.Equal(t, claudeModel, single.ID)
+	for _, unavailable := range []string{openAIModel, restrictedModel} {
+		response = get("/v1/models/"+unavailable, true, true)
+		assert.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
+		assert.Contains(t, response.Body.String(), `"type":"not_found_error"`)
+	}
+
+	response = get("/v1/models", true, false)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), imageModel)
+	assert.Contains(t, response.Body.String(), openAIModel)
+	assert.Contains(t, response.Body.String(), claudeModel)
+	assert.NotContains(t, response.Body.String(), restrictedModel)
+	response = get("/v1/models", false, true)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), openAIModel)
+	assert.NotContains(t, response.Body.String(), claudeModel)
 }
 
 func TestGeminiRelayHandsLongRunningPredictionToPluginRoute(t *testing.T) {

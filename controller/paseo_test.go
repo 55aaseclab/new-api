@@ -143,6 +143,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	t.Setenv("MT_PASEO_BRIDGE_URL", bridge.URL)
 	t.Setenv("MT_PASEO_BRIDGE_TOKEN", token)
 	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "https://workspaces.example.test")
+	t.Setenv("MT_PASEO_TOKEN_GROUP", "retired-fixed-group")
 
 	router := gin.New()
 	const adminPath = "/api/paseo/admin/workspaces"

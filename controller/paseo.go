@@ -4,16 +4,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
-	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 )
@@ -35,18 +32,6 @@ func LaunchPaseo(c *gin.Context) {
 	if c.Request.ContentLength != 0 {
 		if err := common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, 4096), &input); err != nil {
 			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Unable to open chat"))
-			return
-		}
-	}
-	group := strings.TrimSpace(os.Getenv("MT_PASEO_TOKEN_GROUP"))
-	if group != "" {
-		ownerGroup, err := model.GetUserGroup(identity.UserID, true)
-		if err != nil {
-			common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
-			return
-		}
-		if !service.GroupInUserUsableGroups(ownerGroup, group) || (group != "auto" && !ratio_setting.ContainsGroupRatio(group)) {
-			common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("The configured Paseo model group is unavailable."))
 			return
 		}
 	}

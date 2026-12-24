@@ -27,6 +27,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
@@ -1432,6 +1433,17 @@ func TestResponsesWebSocketPreRoutingRejectionsFollowHealthClassification(t *tes
 
 func TestPaseoResponsesWSRevalidatesBoundWorkspace(t *testing.T) {
 	owner, _ := setupResponsesWSRequestTest(t)
+	autoGroups := setting.AutoGroups2JsonString()
+	usableGroups := setting.UserUsableGroups2JSONString()
+	groupRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(autoGroups))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(usableGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(groupRatios))
+	})
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["gpt","claude-cyber","restricted"]`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"gpt":"GPT","claude-cyber":"Claude"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"gpt":1,"claude-cyber":1,"restricted":1}`))
 	const workspaceID = "p-0123456789abcdef01234567"
 	const podUID = "synthetic-pod-uid"
 	const projectedToken = "synthetic-workload-token"
@@ -1462,7 +1474,7 @@ func TestPaseoResponsesWSRevalidatesBoundWorkspace(t *testing.T) {
 	t.Setenv("MT_PASEO_BRIDGE_URL", bridge.URL)
 	t.Setenv("MT_PASEO_BRIDGE_TOKEN", bridgeToken)
 	t.Setenv("MT_PASEO_WORKSPACE_ORIGIN", "https://workspaces.example.test")
-	t.Setenv("MT_PASEO_TOKEN_GROUP", "")
+	t.Setenv("MT_PASEO_TOKEN_GROUP", "restricted")
 
 	var runner relay.ResponsesWSRequestRunner
 	engine := gin.New()
@@ -1502,11 +1514,23 @@ func TestPaseoResponsesWSRevalidatesBoundWorkspace(t *testing.T) {
 	err := runner(turn(), "paseo-first-turn", func(c *gin.Context) *types.NewAPIError {
 		assert.Equal(t, owner.Id, c.GetInt("id"))
 		assert.Empty(t, c.GetHeader("Authorization"))
+		assert.Equal(t, "auto", common.GetContextKeyString(c, constant.ContextKeyUsingGroup))
+		assert.Equal(t, "auto", common.GetContextKeyString(c, constant.ContextKeyTokenGroup))
+		ownerGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+		assert.Equal(t, "default", ownerGroup)
+		assert.Equal(t, []string{"gpt", "claude-cyber"}, service.GetRequestAutoGroups(c, ownerGroup))
 		accountingID = c.GetInt("token_id")
 		return nil
 	})
 	require.Nil(t, err)
 	require.Positive(t, accountingID)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"gpt":"GPT"}`))
+	err = runner(turn(), "paseo-permission-change", func(c *gin.Context) *types.NewAPIError {
+		assert.Equal(t, accountingID, c.GetInt("token_id"))
+		assert.Equal(t, []string{"gpt"}, service.GetRequestAutoGroups(c, "default"))
+		return nil
+	})
+	require.Nil(t, err)
 	revoked.Store(true)
 	err = runner(turn(), "paseo-revoked-turn", func(c *gin.Context) *types.NewAPIError {
 		t.Error("revoked workspace reached relay")
@@ -1521,5 +1545,5 @@ func TestPaseoResponsesWSRevalidatesBoundWorkspace(t *testing.T) {
 	engine.ServeHTTP(result, invalid)
 	require.Equal(t, http.StatusForbidden, result.Code)
 	require.EqualValues(t, 2, handshakes.Load())
-	require.EqualValues(t, 2, verifications.Load())
+	require.EqualValues(t, 3, verifications.Load())
 }

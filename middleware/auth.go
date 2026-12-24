@@ -624,27 +624,34 @@ func TokenAuth() func(c *gin.Context) {
 	}
 }
 
-func setupRelayTokenContext(c *gin.Context, token *model.Token, parts []string) bool {
-	userCache, err := model.GetUserCache(token.UserId)
+func loadRelayUserContext(c *gin.Context, userID int) *model.UserBase {
+	userCache, err := model.GetUserCache(userID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// A self-deleted account keeps its API keys; they must read as invalid.
 		abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
-		return false
+		return nil
 	}
 	if err != nil {
-		common.SysLog(common.LogText("TokenAuth GetUserCache error for user %d: %v", token.UserId, err))
+		common.SysLog(common.LogText("TokenAuth GetUserCache error for user %d: %v", userID, err))
 		abortWithOpenAiMessage(c, http.StatusInternalServerError,
 			common.TranslateMessage(c, i18n.MsgDatabaseError))
-		return false
+		return nil
 	}
 	userEnabled := userCache.Status == common.UserStatusEnabled
 	if !userEnabled {
 		abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgAuthUserBanned))
-		return false
+		return nil
 	}
 
 	userCache.WriteContext(c)
+	return userCache
+}
 
+func setupRelayTokenContext(c *gin.Context, token *model.Token, parts []string) bool {
+	userCache := loadRelayUserContext(c, token.UserId)
+	if userCache == nil {
+		return false
+	}
 	userGroup := userCache.Group
 	tokenGroup := token.Group
 	if tokenGroup != "" {
@@ -664,11 +671,7 @@ func setupRelayTokenContext(c *gin.Context, token *model.Token, parts []string) 
 	}
 	common.SetContextKey(c, constant.ContextKeyUsingGroup, userGroup)
 
-	err = SetupContextForToken(c, token, parts...)
-	if err != nil {
-		return false
-	}
-	return true
+	return SetupContextForToken(c, token, parts...) == nil
 }
 
 func applyWebSocketSubprotocolAuthorization(header http.Header) bool {
