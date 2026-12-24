@@ -75,6 +75,11 @@ export function SidebarModulesCard() {
           title: t('Chat'),
           description: t('Chat session management'),
         },
+        {
+          key: 'paseo',
+          title: t('Paseo'),
+          description: t('Open a Paseo workspace.'),
+        },
       ],
     },
     {

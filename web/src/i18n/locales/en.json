@@ -26,6 +26,7 @@
     "Stopping ends current tasks and keeps the workspace files.": "Stopping ends current tasks and keeps the workspace files.",
     "Unable to stop workspace.": "Unable to stop workspace.",
     "Paseo": "Paseo",
+    "Open a Paseo workspace.": "Open a Paseo workspace.",
     "Paseo is unavailable.": "Paseo is unavailable.",
     "Invalid workspace ID.": "Invalid workspace ID.",
     "Workspace not found.": "Workspace not found.",

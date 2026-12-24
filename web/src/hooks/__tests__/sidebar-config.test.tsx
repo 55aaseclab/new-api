@@ -26,6 +26,7 @@ import {
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -39,10 +40,12 @@ import { NavGroup } from '@/components/layout/components/nav-group'
 import { checkIsActive } from '@/components/layout/lib/url-utils'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { invalidateModelPricing } from '@/features/model-pricing/api'
+import { SettingsPageProvider } from '@/features/system-settings/components/settings-page-context'
 import {
   parseSidebarModulesAdmin,
   serializeSidebarModulesAdmin,
 } from '@/features/system-settings/maintenance/config'
+import { SidebarModulesSection } from '@/features/system-settings/maintenance/sidebar-modules-section'
 import {
   MODEL_PRICING_ISSUES_QUERY_KEY,
   type ModelPricingIssue,
@@ -165,8 +168,13 @@ it('shows Workspaces between Finance Detail and Profile when Paseo is enabled', 
   ])
 })
 
-it('shows Paseo alongside Playground and Chat when the service is enabled', () => {
-  const { result } = sidebarFor(undefined, undefined, true, true)
+it('shows Paseo alongside Playground and Chat when enabled', () => {
+  const { result } = sidebarFor(
+    { chat: { enabled: true, paseo: true } },
+    undefined,
+    true,
+    true
+  )
   const items = result.current.find((group) => group.id === 'chat')?.items
   expect(items?.map((item) => item.title)).toEqual([
     'Playground',
@@ -219,20 +227,89 @@ it.each([
   }
 )
 
-it.each([
-  { enabled: false },
-  { enabled: true, admin: { chat: { enabled: false } } },
-  { enabled: true, user: { chat: { enabled: true, chat: false } } },
-])('respects service and sidebar preferences for Paseo (%j)', (fixture) => {
-  const { result } = sidebarFor(
-    fixture.admin,
-    fixture.user,
-    true,
-    fixture.enabled
-  )
-  expect(result.current.flatMap((group) => group.items)).not.toContainEqual(
-    expect.objectContaining({ title: 'Paseo' })
-  )
+describe('Paseo sidebar configuration', () => {
+  const allowed = { chat: { enabled: true, paseo: true } }
+
+  it('saves Paseo independently of Chat with the existing site and user preferences', async () => {
+    const config = parseSidebarModulesAdmin(
+      '{"chat":{"enabled":true,"playground":true,"chat":false}}'
+    )
+    const client = new QueryClient()
+    const actions = document.createElement('div')
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const settings = render(
+      <QueryClientProvider client={client}>
+        <SettingsPageProvider actionsContainer={actions}>
+          <SidebarModulesSection
+            config={config}
+            initialSerialized={serializeSidebarModulesAdmin(config)}
+          />
+        </SettingsPageProvider>
+      </QueryClientProvider>
+    )
+    const toggle = screen.getByRole('switch', { name: 'Paseo' })
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    fireEvent.click(
+      within(actions).getByRole('button', { name: 'Save sidebar modules' })
+    )
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith('/api/option/', {
+        key: 'SidebarModulesAdmin',
+        value: expect.any(String),
+      })
+    )
+    const value = put.mock.calls[0][1] as { value: string }
+    const saved = parseSidebarModulesAdmin(value.value)
+    put.mockRestore()
+    settings.unmount()
+    expect(saved.chat).toEqual({
+      enabled: true,
+      playground: true,
+      chat: false,
+      paseo: true,
+    })
+
+    const { result } = sidebarFor(
+      saved,
+      { chat: { enabled: true, chat: false } },
+      true,
+      true
+    )
+    const titles = result.current
+      .find((group) => group.id === 'chat')
+      ?.items.map((item) => item.title)
+    expect(titles).toEqual(['Playground', 'Paseo'])
+  })
+
+  it.each([
+    { enabled: false, admin: allowed },
+    { enabled: true, admin: { chat: { enabled: true, chat: true } } },
+    { enabled: true, admin: { chat: { enabled: false, paseo: true } } },
+    {
+      enabled: true,
+      admin: { chat: { enabled: true, paseo: false } },
+      user: allowed,
+    },
+    { enabled: true, admin: allowed, user: { chat: { enabled: false } } },
+    {
+      enabled: true,
+      admin: allowed,
+      user: { chat: { enabled: true, paseo: false } },
+    },
+  ])('respects service and sidebar preferences for Paseo (%j)', (fixture) => {
+    const { result } = sidebarFor(
+      fixture.admin,
+      fixture.user,
+      true,
+      fixture.enabled
+    )
+    expect(result.current.flatMap((group) => group.items)).not.toContainEqual(
+      expect.objectContaining({ title: 'Paseo' })
+    )
+  })
 })
 
 describe('audit log sidebar entry', () => {
