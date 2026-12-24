@@ -22,7 +22,6 @@ import { useMemo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { IconPaseo } from '@/assets/custom/icon-paseo'
 import {
   Collapsible,
   CollapsibleContent,
@@ -45,12 +44,10 @@ import {
 import { fetchActiveChatKey } from '@/features/chat/hooks/use-active-chat-key'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import {
-  PASEO_CHAT_PRESET,
   chatLinkRequiresApiKey,
   resolveChatUrl,
   type ChatPreset,
 } from '@/features/chat/lib/chat-links'
-import { useStatus } from '@/hooks/use-status'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { normalizeHref } from '../lib/url-utils'
@@ -88,9 +85,6 @@ function ChatMenuItem({
             />
           }
         >
-          {preset.id === PASEO_CHAT_PRESET.id && (
-            <IconPaseo className='shrink-0' />
-          )}
           <span className='min-w-0 flex-1 truncate whitespace-nowrap'>
             {preset.name}
           </span>
@@ -139,9 +133,6 @@ function DropdownPresetItem({
       <DropdownMenuItem
         render={<Link to='/chat/$chatId' params={{ chatId: preset.id }} />}
       >
-        {preset.id === PASEO_CHAT_PRESET.id && (
-          <IconPaseo className='shrink-0' />
-        )}
         {preset.name}
       </DropdownMenuItem>
     )
@@ -170,18 +161,15 @@ function DropdownPresetItem({
 export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
   const { t } = useTranslation()
   const { chatPresets, serverAddress } = useChatPresets()
-  const { status } = useStatus()
-  const paseoEnabled = status?.paseo_enabled === true
   const { state, isMobile, setOpenMobile } = useSidebar()
   const href = useLocation({ select: (location) => location.href })
   const [loadingPresetId, setLoadingPresetId] = useState<string | null>(null)
   const loadingPresetIdRef = useRef<string | null>(null)
 
-  const visiblePresets = useMemo(() => {
-    const presets = chatPresets.filter((preset) => preset.type !== 'fluent')
-    if (paseoEnabled) presets.unshift(PASEO_CHAT_PRESET)
-    return presets
-  }, [chatPresets, paseoEnabled])
+  const visiblePresets = useMemo(
+    () => chatPresets.filter((preset) => preset.type !== 'fluent'),
+    [chatPresets]
+  )
 
   const handleOpenExternal = useCallback(
     async (preset: ChatPreset) => {
@@ -271,7 +259,9 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
   // Expanded state - render collapsible menu
   return (
     <Collapsible
-      defaultOpen={normalizedHref.startsWith('/chat')}
+      defaultOpen={visiblePresets.some(
+        (preset) => normalizedHref === `/chat/${preset.id}`
+      )}
       className='group/collapsible'
       render={<SidebarMenuItem />}
     >

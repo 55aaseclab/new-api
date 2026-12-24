@@ -30,11 +30,14 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { NavGroup } from '@/components/layout/components/nav-group'
 import { checkIsActive } from '@/components/layout/lib/url-utils'
+import { SidebarProvider } from '@/components/ui/sidebar'
 import { invalidateModelPricing } from '@/features/model-pricing/api'
 import {
   parseSidebarModulesAdmin,
@@ -160,6 +163,76 @@ it('shows Workspaces between Finance Detail and Profile when Paseo is enabled', 
     'Profile',
     'Security & Access',
   ])
+})
+
+it('shows Paseo alongside Playground and Chat when the service is enabled', () => {
+  const { result } = sidebarFor(undefined, undefined, true, true)
+  const items = result.current.find((group) => group.id === 'chat')?.items
+  expect(items?.map((item) => item.title)).toEqual([
+    'Playground',
+    'Chat',
+    'Paseo',
+  ])
+  expect(items?.filter((item) => checkIsActive('/chat/paseo', item))).toEqual([
+    expect.objectContaining({ title: 'Paseo', url: '/chat/paseo' }),
+  ])
+})
+
+it.each([
+  { open: true, width: 1024 },
+  { open: false, width: 1024 },
+  { open: false, width: 480 },
+])(
+  'renders a direct Paseo link with sidebar open=$open at $width px',
+  async ({ open, width }) => {
+    vi.stubGlobal('innerWidth', width)
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity } },
+    })
+    client.setQueryData(['status'], {
+      paseo_enabled: true,
+      chats: [{ 'Example chat': 'https://chat.example.test' }],
+    })
+    function ChatNavigation() {
+      const group = useSidebarData().navGroups.find(({ id }) => id === 'chat')
+      return group ? <NavGroup {...group} /> : null
+    }
+    const router = createRouter({
+      routeTree: createRootRoute({ component: ChatNavigation }),
+      history: createMemoryHistory({ initialEntries: ['/chat/paseo'] }),
+    })
+    await router.load()
+    render(
+      <QueryClientProvider client={client}>
+        <SidebarProvider open={open}>
+          <RouterProvider router={router} />
+        </SidebarProvider>
+      </QueryClientProvider>
+    )
+
+    const link = await screen.findByRole('link', { name: 'Paseo' })
+    expect(link).toHaveAttribute('href', '/chat/paseo')
+    expect(link).toHaveAttribute('data-active')
+    const menu = screen.getByRole('list')
+    expect(within(menu).getByRole('link', { name: 'Playground' })).toBeVisible()
+    expect(within(menu).getByRole('button', { name: 'Chat' })).toBeVisible()
+  }
+)
+
+it.each([
+  { enabled: false },
+  { enabled: true, admin: { chat: { enabled: false } } },
+  { enabled: true, user: { chat: { enabled: true, chat: false } } },
+])('respects service and sidebar preferences for Paseo (%j)', (fixture) => {
+  const { result } = sidebarFor(
+    fixture.admin,
+    fixture.user,
+    true,
+    fixture.enabled
+  )
+  expect(result.current.flatMap((group) => group.items)).not.toContainEqual(
+    expect.objectContaining({ title: 'Paseo' })
+  )
 })
 
 describe('audit log sidebar entry', () => {
