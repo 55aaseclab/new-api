@@ -63,7 +63,9 @@ describe('Paseo chat', () => {
     })
     renderPaseo()
 
-    expect(screen.getByText('Starting the workspace…')).toBeVisible()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Starting the workspace…'
+    )
     const frame = await screen.findByTitle('Paseo')
     expect(frame.getAttribute('src')).toBe(
       'https://p-synthetic.workspaces.example.test/__paseo/launch?lang=zh-CN#synthetic-ticket'
