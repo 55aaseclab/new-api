@@ -431,9 +431,17 @@ func retrieveSpeechModel(c *gin.Context) {
 			Code:    "model_not_found",
 		}})
 	}
+	unavailable := func(err error) {
+		common.SysLog(common.LogText("check %s model readiness: %v", modelName, err))
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": types.OpenAIError{
+			Message: "Model availability could not be checked.",
+			Type:    "server_error",
+			Code:    "model_availability_unavailable",
+		}})
+	}
 	groups, err := getModelListGroups(c)
 	if err != nil {
-		common.ApiError(c, err)
+		unavailable(err)
 		return
 	}
 	limits, _ := common.GetContextKeyType[map[string]bool](c, constant.ContextKeyTokenModelLimit)
@@ -454,7 +462,7 @@ func retrieveSpeechModel(c *gin.Context) {
 		RequestPath:   "/v1/tasks/" + modelName,
 	}})
 	if err != nil {
-		common.ApiError(c, err)
+		unavailable(err)
 		return
 	}
 	if channel == nil || channel.Status != common.ChannelStatusEnabled {

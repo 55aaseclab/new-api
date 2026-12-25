@@ -197,6 +197,11 @@ export function parseTaskResult() { return {status: "IN_PROGRESS"} }
 		require.NoError(t, common.Unmarshal(out.Body.Bytes(), &payload))
 		assert.Equal(t, "cosyvoice3", payload.ID)
 	}
+	require.NoError(t, model.DB.Migrator().DropTable(&model.Ability{}))
+	out := request(engine, http.MethodGet, modelRoute, workspaceAuth)
+	require.Equal(t, http.StatusServiceUnavailable, out.Code)
+	assert.JSONEq(t, `{"error":{"message":"Model availability could not be checked.","type":"server_error","param":"","code":"model_availability_unavailable"}}`, out.Body.String())
+	assert.Equal(t, "private, no-store", out.Header().Get("Cache-Control"))
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{}`))
 	require.Equal(t, http.StatusForbidden, request(authProbe, http.MethodPost, "/v1/tasks/cosyvoice3", workspaceAuth).Code)
 	require.Equal(t, http.StatusForbidden, request(engine, http.MethodGet, modelRoute, workspaceAuth).Code)
