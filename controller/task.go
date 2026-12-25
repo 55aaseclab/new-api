@@ -42,7 +42,7 @@ func GetTask(c *gin.Context) {
 		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to query task")
 		return
 	}
-	if !exists {
+	if !exists || !taskAllowedForWorkspace(c, task) {
 		videoProxyError(c, http.StatusNotFound, "invalid_request_error", "Task not found")
 		return
 	}
@@ -71,7 +71,7 @@ func GetTaskArtifacts(c *gin.Context) {
 		writeTaskArtifactError(c, http.StatusInternalServerError, "artifact_internal_error", "Failed to query task")
 		return
 	}
-	if !exists || task == nil {
+	if !exists || task == nil || !taskAllowedForWorkspace(c, task) {
 		writeTaskArtifactError(c, http.StatusNotFound, "artifact_not_found", "Task or artifact not found")
 		return
 	}
@@ -252,6 +252,15 @@ func taskHasPluginExecution(task *model.Task) bool {
 		strings.TrimSpace(task.PrivateData.Execution.TaskPlugin.Key) != ""
 }
 
+func taskAllowedForWorkspace(c *gin.Context, task *model.Task) bool {
+	if !middleware.IsPaseoModelContext(c.Request.Context()) {
+		return true
+	}
+	return taskHasPluginExecution(task) &&
+		task.Platform == constant.TaskPlatform(middleware.PaseoSpeechModel) &&
+		task.PrivateData.Execution.TaskPlugin.Key == middleware.PaseoSpeechModel
+}
+
 func legacyVideoAvailable(task *model.Task) bool {
 	if task == nil || task.Status != model.TaskStatusSuccess ||
 		taskHasPluginExecution(task) || task.Platform == constant.TaskPlatformSuno ||
@@ -322,7 +331,7 @@ func TaskArtifactContent(c *gin.Context) {
 		writeTaskArtifactError(c, http.StatusInternalServerError, "artifact_internal_error", "Failed to query task")
 		return
 	}
-	if !exists || task == nil {
+	if !exists || task == nil || !taskAllowedForWorkspace(c, task) {
 		writeTaskArtifactError(c, http.StatusNotFound, "artifact_not_found", "Task or artifact not found")
 		return
 	}

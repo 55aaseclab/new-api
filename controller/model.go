@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	taskdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -379,6 +380,10 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
+	if modelType == constant.ChannelTypeOpenAI && modelId == middleware.PaseoSpeechModel {
+		retrieveSpeechModel(c)
+		return
+	}
 	if modelType == constant.ChannelTypeAnthropic && middleware.IsPaseoModelContext(c.Request.Context()) {
 		models, _, err := entitledModelNames(c, true)
 		if err != nil {
@@ -414,4 +419,55 @@ func RetrieveModel(c *gin.Context, modelType int) {
 			"error": openAIError,
 		})
 	}
+}
+
+func retrieveSpeechModel(c *gin.Context) {
+	modelName := middleware.PaseoSpeechModel
+	c.Header("Cache-Control", "private, no-store")
+	notFound := func() {
+		c.JSON(http.StatusNotFound, gin.H{"error": types.OpenAIError{
+			Message: "Model not available to this credential.",
+			Type:    "invalid_request_error",
+			Code:    "model_not_found",
+		}})
+	}
+	unavailable := func(err error) {
+		common.SysLog(common.LogText("check %s model readiness: %v", modelName, err))
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": types.OpenAIError{
+			Message: "Model availability could not be checked.",
+			Type:    "server_error",
+			Code:    "model_availability_unavailable",
+		}})
+	}
+	groups, err := getModelListGroups(c)
+	if err != nil {
+		unavailable(err)
+		return
+	}
+	limits, _ := common.GetContextKeyType[map[string]bool](c, constant.ContextKeyTokenModelLimit)
+	if !slices.Contains(groups.ownerGroups, middleware.PaseoSpeechGroup) ||
+		(common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled) &&
+			!middleware.TokenModelLimitAllows(limits, modelName)) {
+		notFound()
+		return
+	}
+	plugin, ok := jsplugin.DefaultRegistry.Get(modelName)
+	if !ok || !plugin.Meta.HasTaskPart() {
+		notFound()
+		return
+	}
+	channel, err := model.GetRandomSatisfiedChannel(middleware.PaseoSpeechGroup, modelName, 0, []taskdto.ChannelFilter{{
+		Kind:          taskdto.FilterTaskPluginIdentity,
+		TaskPluginKey: modelName,
+		RequestPath:   "/v1/tasks/" + modelName,
+	}})
+	if err != nil {
+		unavailable(err)
+		return
+	}
+	if channel == nil || channel.Status != common.ChannelStatusEnabled {
+		notFound()
+		return
+	}
+	c.JSON(http.StatusOK, buildOpenAIModel(modelName, nil))
 }
