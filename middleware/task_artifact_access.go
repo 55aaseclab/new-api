@@ -185,7 +185,7 @@ func TokenOrTaskArtifactAccessAuth(taskParam, artifactParam string) gin.HandlerF
 			}
 			invalid = invalid || queryInvalid
 		}
-		if !present {
+		if !present || hasPaseoWorkspaceAuthorization(c.Request) {
 			TokenAuth()(c)
 			return
 		}

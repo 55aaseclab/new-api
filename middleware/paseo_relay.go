@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -16,6 +17,14 @@ import (
 )
 
 type paseoModelIdentityKey struct{}
+
+const (
+	PaseoSpeechModel = "cosyvoice3"
+	PaseoSpeechGroup = "audio"
+)
+
+var paseoSpeechTaskPath = regexp.MustCompile(`^/v1/tasks/task_[A-Za-z0-9]{32}$`)
+var paseoSpeechAudioPath = regexp.MustCompile(`^/v1/tasks/task_[A-Za-z0-9]{32}/artifacts/audio/content$`)
 
 func IsPaseoModelContext(ctx context.Context) bool {
 	_, ok := ctx.Value(paseoModelIdentityKey{}).(service.PaseoModelIdentity)
@@ -34,6 +43,9 @@ func BindPaseoModelContext(ctx, handshake context.Context) context.Context {
 func paseoModelRoute(request *http.Request) bool {
 	if request.URL.RawPath != "" {
 		return false
+	}
+	if paseoSpeechRoute(request) {
+		return true
 	}
 	switch request.Method {
 	case http.MethodGet:
@@ -57,16 +69,41 @@ func paseoModelRoute(request *http.Request) bool {
 	return false
 }
 
+func paseoSpeechRoute(request *http.Request) bool {
+	path := request.URL.Path
+	switch request.Method {
+	case http.MethodPost:
+		return path == "/v1/tasks/"+PaseoSpeechModel
+	case http.MethodGet:
+		return path == "/v1/models/"+PaseoSpeechModel ||
+			paseoSpeechTaskPath.MatchString(path) || paseoSpeechAudioPath.MatchString(path)
+	case http.MethodHead:
+		return paseoSpeechAudioPath.MatchString(path)
+	default:
+		return false
+	}
+}
+
+func hasPaseoWorkspaceAuthorization(request *http.Request) bool {
+	for _, value := range request.Header.Values("Authorization") {
+		fields := strings.Fields(value)
+		if len(fields) > 0 && strings.EqualFold(fields[0], "Paseo-Workspace") {
+			return true
+		}
+	}
+	return false
+}
+
 func authenticatePaseoRelay(c *gin.Context) bool {
 	ctx := c.Request.Context()
 	active, recheck := ctx.Value(paseoModelIdentityKey{}).(service.PaseoModelIdentity)
 	authorization := c.Request.Header.Values("Authorization")
 	var token string
 	if !recheck {
-		hdr := strings.Fields(c.GetHeader("Authorization"))
-		if len(hdr) == 0 || !strings.EqualFold(hdr[0], "Paseo-Workspace") {
+		if !hasPaseoWorkspaceAuthorization(c.Request) {
 			return false
 		}
+		hdr := strings.Fields(c.GetHeader("Authorization"))
 		if len(authorization) != 1 || len(hdr) != 2 || len(hdr[1]) > 8192 || strings.Contains(hdr[1], ",") {
 			abortPaseoRelay(c, http.StatusUnauthorized)
 			return true
@@ -92,8 +129,17 @@ func authenticatePaseoRelay(c *gin.Context) bool {
 	}
 
 	userID, _ := strconv.Atoi(identity.UserID)
-	if loadRelayUserContext(c, userID) == nil {
+	owner := loadRelayUserContext(c, userID)
+	if owner == nil {
 		return true
+	}
+	group := "auto"
+	if paseoSpeechRoute(c.Request) {
+		if !service.IsUserSelectableGroup(owner.Group, PaseoSpeechGroup) {
+			abortPaseoRelay(c, http.StatusForbidden)
+			return true
+		}
+		group = PaseoSpeechGroup
 	}
 	accounting, err := model.PaseoAccountingToken(userID)
 	if err != nil {
@@ -104,9 +150,8 @@ func authenticatePaseoRelay(c *gin.Context) bool {
 		abortPaseoRelay(c, status)
 		return true
 	}
-	// Every workspace inherits the configured Auto groups. Channel selection and
-	// model discovery filter those groups against the owner's current permissions.
-	accounting.Group = "auto"
+	// Ordinary workspace traffic inherits Auto. Speech uses the owner's audio group.
+	accounting.Group = group
 	accounting.AutoGroups = ""
 	common.SetContextKey(c, constant.ContextKeyUsingGroup, accounting.Group)
 	if err := SetupContextForToken(c, accounting); err != nil {
