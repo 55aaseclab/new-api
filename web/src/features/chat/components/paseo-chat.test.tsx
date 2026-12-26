@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -65,6 +66,7 @@ describe('Paseo chat', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
   it('requests the current user launch and opens the returned ticket in the iframe', async () => {
@@ -222,6 +224,36 @@ describe('Paseo chat', () => {
     )
     expect(mocks.post).toHaveBeenCalledTimes(2)
     expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to the launcher if ready entry never reports that it loaded', async () => {
+    vi.useFakeTimers()
+    const origin = 'https://workspace.example.test'
+    vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
+    for (const digit of ['a', 'b']) {
+      mocks.post.mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            url: `${origin}/__paseo/launch#${digit.repeat(43)}`,
+            ready_entry: true,
+          },
+        },
+      })
+    }
+
+    renderPaseo()
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(screen.getByTitle('Paseo')).not.toHaveAttribute('src')
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+
+    await act(() => vi.advanceTimersByTimeAsync(15_001))
+    expect(screen.getByTitle('Paseo')).toHaveAttribute(
+      'src',
+      `${origin}/__paseo/launch?lang=zh-CN#${'b'.repeat(43)}`
+    )
+    await act(() => vi.advanceTimersByTimeAsync(15_000))
+    expect(mocks.post).toHaveBeenCalledTimes(2)
   })
 
   it('gets a new launch when the gateway language changes', async () => {

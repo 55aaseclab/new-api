@@ -27,6 +27,7 @@ import { api } from '@/lib/http-client'
 
 // The embedded launcher has its own three-minute startup deadline.
 const startupTimeoutMs = 210_000
+const readyEntryTimeoutMs = 15_000
 const launchTicketPattern = /^[A-Za-z0-9_-]{43}$/
 
 export function PaseoChat() {
@@ -92,8 +93,18 @@ export function PaseoChat() {
     const frameUrl = frame.url
 
     let timeout: number
+    function fallbackToLauncher() {
+      if (useLauncher.current) return
+      useLauncher.current = true
+      window.clearTimeout(timeout)
+      void refetchLaunch()
+    }
     function armTimeout() {
       window.clearTimeout(timeout)
+      if (frame?.readyTicket) {
+        timeout = window.setTimeout(fallbackToLauncher, readyEntryTimeoutMs)
+        return
+      }
       timeout = window.setTimeout(
         () => setTimedOutFrame(frameUrl),
         startupTimeoutMs
@@ -110,10 +121,7 @@ export function PaseoChat() {
         return
       }
       if (event.data.state === 'fallback' && frame.readyTicket) {
-        if (!useLauncher.current) {
-          useLauncher.current = true
-          void refetchLaunch()
-        }
+        fallbackToLauncher()
       } else if (event.data.state === 'starting') {
         setVisibleFrame(undefined)
         setTimedOutFrame(undefined)
