@@ -27,6 +27,8 @@ import { api } from '@/lib/http-client'
 
 // The embedded launcher has its own three-minute startup deadline.
 const startupTimeoutMs = 210_000
+const readyEntryTimeoutMs = 15_000
+const launchTicketPattern = /^[A-Za-z0-9_-]{43}$/
 
 export function PaseoChat() {
   const { t, i18n } = useTranslation()
@@ -35,6 +37,8 @@ export function PaseoChat() {
   const enabled = status?.paseo_enabled === true
   const instanceId = useId()
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const submittedTicket = useRef<string | undefined>(undefined)
+  const useLauncher = useRef(false)
   const [visibleFrame, setVisibleFrame] = useState<string>()
   const [timedOutFrame, setTimedOutFrame] = useState<string>()
   const launch = useQuery({
@@ -44,7 +48,7 @@ export function PaseoChat() {
     queryFn: async ({ signal }) => {
       const response = await api.post<{
         success: boolean
-        data?: { url: string; startup_handoff?: boolean }
+        data?: { url: string; startup_handoff?: boolean; ready_entry?: boolean }
       }>('/api/paseo/launch', { language }, { signal, skipErrorHandler: true })
       if (!response.data.success || !response.data.data?.url) {
         throw new Error(t('Unable to open chat'))
@@ -56,11 +60,22 @@ export function PaseoChat() {
       ) {
         throw new Error(t('Unable to open chat'))
       }
+      const ticket = url.hash.slice(1)
+      const readyEntry =
+        !useLauncher.current &&
+        response.data.data.ready_entry === true &&
+        url.pathname === '/__paseo/launch' &&
+        !url.search &&
+        !url.username &&
+        !url.password &&
+        launchTicketPattern.test(ticket)
       url.searchParams.set('lang', toIntlLocale(language) ?? 'en')
       return {
         url: url.href,
         origin: url.origin,
-        startupHandoff: response.data.data.startup_handoff === true,
+        readyTicket: readyEntry ? ticket : undefined,
+        startupHandoff:
+          readyEntry || response.data.data.startup_handoff === true,
       }
     },
     enabled,
@@ -71,14 +86,25 @@ export function PaseoChat() {
     refetchOnReconnect: false,
   })
 
+  const refetchLaunch = launch.refetch
   const frame = enabled && !launch.isFetching ? launch.data : undefined
   useLayoutEffect(() => {
     if (!frame?.startupHandoff) return
     const frameUrl = frame.url
 
     let timeout: number
+    function fallbackToLauncher() {
+      if (useLauncher.current) return
+      useLauncher.current = true
+      window.clearTimeout(timeout)
+      void refetchLaunch()
+    }
     function armTimeout() {
       window.clearTimeout(timeout)
+      if (frame?.readyTicket) {
+        timeout = window.setTimeout(fallbackToLauncher, readyEntryTimeoutMs)
+        return
+      }
       timeout = window.setTimeout(
         () => setTimedOutFrame(frameUrl),
         startupTimeoutMs
@@ -94,7 +120,9 @@ export function PaseoChat() {
       ) {
         return
       }
-      if (event.data.state === 'starting') {
+      if (event.data.state === 'fallback' && frame.readyTicket) {
+        fallbackToLauncher()
+      } else if (event.data.state === 'starting') {
         setVisibleFrame(undefined)
         setTimedOutFrame(undefined)
         armTimeout()
@@ -105,11 +133,37 @@ export function PaseoChat() {
       }
     }
     window.addEventListener('message', onStartup)
+    const iframe = iframeRef.current
+    if (
+      iframe &&
+      frame.readyTicket &&
+      submittedTicket.current !== frame.readyTicket
+    ) {
+      submittedTicket.current = frame.readyTicket
+      // Navigate the child directly while keeping the one-use ticket in the
+      // request body. A temporary native form supplies the portal's Origin.
+      const form = document.createElement('form')
+      form.action = new URL('/', frame.origin).href
+      form.method = 'post'
+      form.target = iframe.name
+      form.hidden = true
+      const input = document.createElement('input')
+      input.type = 'hidden'
+      input.name = 'ticket'
+      input.value = frame.readyTicket
+      form.append(input)
+      document.body.append(form)
+      try {
+        form.submit()
+      } finally {
+        form.remove()
+      }
+    }
     return () => {
       window.removeEventListener('message', onStartup)
       window.clearTimeout(timeout)
     }
-  }, [frame])
+  }, [frame, refetchLaunch])
 
   if (!enabled && !loading) {
     return <ErrorState title={t('Chat preset not found')} />
@@ -119,7 +173,7 @@ export function PaseoChat() {
       <ErrorState
         title={t('Unable to open chat')}
         description={launch.error?.message}
-        onRetry={() => void launch.refetch()}
+        onRetry={() => void refetchLaunch()}
       />
     )
   }
@@ -133,7 +187,8 @@ export function PaseoChat() {
         <iframe
           key={frame.url}
           ref={iframeRef}
-          src={frame.url}
+          name={`paseo-${instanceId}`}
+          src={frame.readyTicket ? undefined : frame.url}
           className='block h-full w-full border-0'
           inert={waiting}
           referrerPolicy='no-referrer'
@@ -147,7 +202,7 @@ export function PaseoChat() {
           {timedOut ? (
             <ErrorState
               title={t('Paseo is unavailable.')}
-              onRetry={() => void launch.refetch()}
+              onRetry={() => void refetchLaunch()}
             />
           ) : (
             <div role='status'>{t('Starting the workspace…')}</div>
