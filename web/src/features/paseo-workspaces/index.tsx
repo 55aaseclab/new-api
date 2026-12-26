@@ -22,7 +22,7 @@ import type {
   RowSelectionState,
 } from '@tanstack/react-table'
 import { PowerOff, RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -33,12 +33,16 @@ import {
 } from '@/components/data-table'
 import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api } from '@/lib/http-client'
 import { ROLE } from '@/lib/roles'
 import { createServerError } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { InstanceInventory } from './instance-inventory'
+import { usePaseoInstances } from './use-paseo-instances'
 import {
   canStopWorkspace,
   useWorkspaceColumns,
@@ -75,6 +79,10 @@ function WorkspaceInventory({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const canManage = role >= ROLE.ADMIN
+  const [activeTab, setActiveTab] = useState('workspaces')
+  const workspacesTab = useRef<HTMLButtonElement>(null)
+  const showInstances = canManage && activeTab === 'instances'
+  const instances = usePaseoInstances(userId, role, showInstances)
   const workspaceQueryKey = ['paseo-workspaces', userId, role]
   const [stopRequest, setStopRequest] = useState<StopRequest>()
   const [globalFilter, setGlobalFilter] = useState('')
@@ -95,7 +103,7 @@ function WorkspaceInventory({
       }
       return data.data.workspaces
     },
-    refetchInterval: 5000,
+    refetchInterval: showInstances ? false : 5000,
     meta: { errorToast: false },
   })
   const workspaces = inventory.data ?? emptyWorkspaces
@@ -183,6 +191,60 @@ function WorkspaceInventory({
   const stopLabel = stopRequest?.bulk
     ? t('Stop selected workspaces')
     : t('Stop workspace')
+  const activeInventory = showInstances ? instances : inventory
+  const nodeFilter = table.getColumn('node_name')?.getFilterValue()
+  const workspaceList = inventory.isError ? (
+    <ErrorState
+      title={t('Paseo is unavailable.')}
+      onRetry={() => void inventory.refetch()}
+    />
+  ) : (
+    <DataTablePage
+      table={table}
+      columns={columns}
+      isLoading={inventory.isPending}
+      emptyTitle={t('No workspaces yet.')}
+      renderRow={(row, helpers) => (
+        <WorkspaceTableRows key={row.id} row={row} helpers={helpers} />
+      )}
+      toolbarProps={{
+        hideViewOptions: true,
+        additionalSearch: typeof nodeFilter === 'string' && (
+          <Badge variant='outline'>
+            {t('Node Name')} {nodeFilter}
+          </Badge>
+        ),
+        filters: [
+          {
+            columnId: 'state',
+            title: t('Status'),
+            options: Object.entries(statuses).map(([value, status]) => ({
+              value,
+              label: status.label,
+            })),
+          },
+        ],
+      }}
+      hideMobile
+      className='min-w-0'
+      showPagination={!showInstances}
+      bulkActions={
+        canManage && (
+          <DataTableBulkActions table={table} entityName={t('workspace')}>
+            <Button
+              size='sm'
+              variant='destructive'
+              disabled={stoppableSelection.length === 0 || stop.isPending}
+              onClick={() => showStopDialog(stoppableSelection, true)}
+            >
+              <PowerOff aria-hidden='true' />
+              {t('Stop selected workspaces')}
+            </Button>
+          </DataTableBulkActions>
+        )
+      }
+    />
+  )
 
   return (
     <>
@@ -192,63 +254,48 @@ function WorkspaceInventory({
           <Button
             variant='outline'
             size='sm'
-            onClick={() => void inventory.refetch()}
-            disabled={inventory.isFetching}
+            onClick={() => void activeInventory.refetch()}
+            disabled={activeInventory.isFetching}
           >
             <RefreshCw aria-hidden='true' />
             {t('Refresh')}
           </Button>
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
-          {inventory.isError ? (
-            <ErrorState
-              title={t('Paseo is unavailable.')}
-              onRetry={() => void inventory.refetch()}
-            />
+          {canManage ? (
+            <Tabs
+              className='h-full min-w-0'
+              value={activeTab}
+              onValueChange={setActiveTab}
+            >
+              <TabsList aria-label={t('Paseo')}>
+                <TabsTrigger ref={workspacesTab} value='workspaces'>
+                  {t('Workspaces')}
+                </TabsTrigger>
+                <TabsTrigger value='instances'>{t('Instances')}</TabsTrigger>
+              </TabsList>
+              <TabsContent value='workspaces' className='min-h-0 min-w-0'>
+                {workspaceList}
+              </TabsContent>
+              <TabsContent
+                value='instances'
+                className='min-h-0 min-w-0 overflow-y-auto'
+                aria-busy={instances.isFetching}
+              >
+                <InstanceInventory
+                  query={instances}
+                  onViewWorkspaces={(nodeName) => {
+                    setColumnFilters([{ id: 'node_name', value: nodeName }])
+                    setGlobalFilter('')
+                    table.setPageIndex(0)
+                    setActiveTab('workspaces')
+                    workspacesTab.current?.focus()
+                  }}
+                />
+              </TabsContent>
+            </Tabs>
           ) : (
-            <DataTablePage
-              table={table}
-              columns={columns}
-              isLoading={inventory.isPending}
-              emptyTitle={t('No workspaces yet.')}
-              renderRow={(row, helpers) => (
-                <WorkspaceTableRows key={row.id} row={row} helpers={helpers} />
-              )}
-              toolbarProps={{
-                hideViewOptions: true,
-                filters: [
-                  {
-                    columnId: 'state',
-                    title: t('Status'),
-                    options: Object.entries(statuses).map(
-                      ([value, status]) => ({ value, label: status.label })
-                    ),
-                  },
-                ],
-              }}
-              hideMobile
-              className='min-w-0'
-              bulkActions={
-                canManage && (
-                  <DataTableBulkActions
-                    table={table}
-                    entityName={t('workspace')}
-                  >
-                    <Button
-                      size='sm'
-                      variant='destructive'
-                      disabled={
-                        stoppableSelection.length === 0 || stop.isPending
-                      }
-                      onClick={() => showStopDialog(stoppableSelection, true)}
-                    >
-                      <PowerOff aria-hidden='true' />
-                      {t('Stop selected workspaces')}
-                    </Button>
-                  </DataTableBulkActions>
-                )
-              }
-            />
+            workspaceList
           )}
         </SectionPageLayout.Content>
       </SectionPageLayout>

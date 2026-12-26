@@ -164,6 +164,11 @@ it('shows the ordinary user a read-only workspace inventory', async () => {
   expect(screen.getByRole('row', { name: /Executor container/ })).toBeTruthy()
   expect(screen.queryByRole('columnheader', { name: 'User ID' })).toBeNull()
   expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull()
+  expect(screen.queryByRole('tab', { name: 'Instances' })).toBeNull()
+  expect(mocks.get).not.toHaveBeenCalledWith(
+    '/api/paseo/admin/instances',
+    expect.anything()
+  )
   expect(screen.queryByRole('checkbox')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Open menu' })).toBeNull()
   expect(
