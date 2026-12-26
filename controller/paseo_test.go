@@ -90,7 +90,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			assert.Equal(t, http.MethodGet, r.Method)
 			assert.Empty(t, r.URL.RawQuery)
 			instanceRequests <- struct{}{}
-			w.Write([]byte(`{"instances":[{"name":"office-test","status":"online","role":"worker","sync":"partial","cpu_usage_millicores":0.875,"storage_used_bytes":null,"storage_capacity_bytes":321,"reported_at":1797980400,"address":"internal-only"}]}`))
+			w.Write([]byte(`{"instances":[{"name":"office-test","status":"online","role":"worker","sync":"partial","cpu_usage_millicores":0.875,"storage_used_bytes":null,"storage_capacity_bytes":321,"reported_at":1797980400,"sampled_at":1797980390,"address":"internal-only"}]}`))
 			return
 		}
 		if r.URL.Path == "/internal/admin/workspaces" {
@@ -353,6 +353,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 				assert.Contains(t, body, `"cpu_usage_millicores":0.875`)
 				assert.Contains(t, body, `"storage_used_bytes":null`)
 				assert.Contains(t, body, `"storage_capacity_bytes":321`)
+				assert.Contains(t, body, `"sampled_at":1797980390`)
 				assert.NotContains(t, body, "internal-only")
 			}
 		})

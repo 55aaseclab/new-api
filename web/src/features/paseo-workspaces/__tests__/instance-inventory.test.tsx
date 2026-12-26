@@ -46,6 +46,7 @@ const offline = {
   version: null,
   runtime: null,
   started_at: null,
+  sampled_at: 1797978600,
   reported_at: 1797980400,
 } satisfies PaseoInstance
 
@@ -82,6 +83,7 @@ it('loads metrics when an administrator opens the Instances tab and refreshes th
     version: 'v1.34.1+k3s1',
     runtime: 'containerd://2.1.4-k3s1',
     started_at: 1797976800,
+    sampled_at: null,
   } satisfies PaseoInstance
   const getInstances = vi
     .fn()
@@ -117,7 +119,9 @@ it('loads metrics when an administrator opens the Instances tab and refreshes th
   expect(scrollArea).toHaveClass('overflow-x-auto')
   expect(scrollArea).toHaveAttribute('tabindex', '0')
   expect(table).toHaveClass('w-max')
-  expect(table).toHaveAccessibleDescription(/K3s and kubelet/)
+  expect(table).toHaveAccessibleDescription(
+    /working set.*root filesystem.*kubelet sample.*node heartbeat/
+  )
   const onlineRow = within(table).getByRole('row', {
     name: /^control-plane-with-a-long-node-name/,
   })
@@ -125,7 +129,6 @@ it('loads metrics when an administrator opens the Instances tab and refreshes th
   for (const cell of [
     'Online',
     'Master',
-    'Partially synced',
     '125m / 4,000m',
     '500 MB / 4 GB',
     online.version,
@@ -137,7 +140,6 @@ it('loads metrics when an administrator opens the Instances tab and refreshes th
   for (const cell of [
     'Offline',
     'Worker',
-    'Stale',
     '— / 4,000m',
     '0 B / 20 GB',
     formatTimestampToDate(offline.reported_at),
@@ -145,9 +147,19 @@ it('loads metrics when an administrator opens the Instances tab and refreshes th
     expect(within(offlineRow).getByRole('cell', { name: cell })).toBeVisible()
   }
   expect(within(offlineRow).getAllByRole('cell', { name: '—' })).toHaveLength(4)
+  expect(
+    within(onlineRow).getByRole('cell', {
+      name: 'Partially synced Last measured —',
+    })
+  ).toBeVisible()
+  expect(
+    within(offlineRow).getByRole('cell', {
+      name: `Stale Last measured ${formatTimestampToDate(offline.sampled_at)}`,
+    })
+  ).toBeVisible()
 
   await user.click(screen.getByRole('button', { name: 'Refresh' }))
-  expect(await screen.findByRole('cell', { name: 'Synced' })).toBeVisible()
+  expect(await screen.findByRole('cell', { name: /^Synced / })).toBeVisible()
 })
 
 it('returns to the workspaces tab with an exact node filter that can be reset', async () => {

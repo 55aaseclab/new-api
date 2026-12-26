@@ -36,6 +36,7 @@ export type PaseoInstance = {
   version: string | null
   runtime: string | null
   started_at: number | null
+  sampled_at: number | null
   reported_at: number | null
 }
 

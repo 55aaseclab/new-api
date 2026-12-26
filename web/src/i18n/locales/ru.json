@@ -1754,6 +1754,7 @@
     "Coze": "Coze",
     "CPU": "ЦП",
     "CPU Threshold (%)": "Порог CPU (%)",
+    "CPU is shown in millicores. Memory usage is the working set. Storage is the root filesystem. The start time comes from the kubelet sample. Last seen is the node heartbeat.": "Загрузка ЦП указана в миллиядрах. Использование памяти отражает рабочий набор. Хранилище относится к корневой файловой системе. Время запуска берётся из выборки kubelet. Последний сигнал соответствует времени контрольного сигнала узла.",
     "Create": "Создать",
     "Create a copy of:": "Создать копию:",
     "Create a key for your app or service": "Создайте ключ для приложения или сервиса",

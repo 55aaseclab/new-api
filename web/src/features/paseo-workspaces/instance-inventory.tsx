@@ -108,10 +108,15 @@ export function InstanceInventory(props: {
       id: 'sync',
       header: t('Sync status'),
       cell: (row) => (
-        <StatusBadge
-          {...(syncStatuses[row.sync] ?? syncStatuses.unknown)}
-          copyable={false}
-        />
+        <div className='flex flex-col items-start'>
+          <StatusBadge
+            {...(syncStatuses[row.sync] ?? syncStatuses.unknown)}
+            copyable={false}
+          />{' '}
+          <span className='text-muted-foreground' data-table-text='secondary'>
+            {t('Last measured {{time}}', { time: time(row.sampled_at) })}
+          </span>
+        </div>
       ),
     },
     {
@@ -175,6 +180,9 @@ export function InstanceInventory(props: {
       <p id={noteId} className='text-muted-foreground text-sm'>
         {t(
           'Resource figures show usage / capacity. Metrics and timestamps come from K3s and kubelet.'
+        )}{' '}
+        {t(
+          'CPU is shown in millicores. Memory usage is the working set. Storage is the root filesystem. The start time comes from the kubelet sample. Last seen is the node heartbeat.'
         )}
       </p>
       <StaticDataTable

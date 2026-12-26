@@ -1754,6 +1754,7 @@
     "Coze": "Coze",
     "CPU": "CPU",
     "CPU Threshold (%)": "CPU 閾値 (%)",
+    "CPU is shown in millicores. Memory usage is the working set. Storage is the root filesystem. The start time comes from the kubelet sample. Last seen is the node heartbeat.": "CPU の単位はミリコアです。メモリ使用量はワーキングセット、ストレージはルートファイルシステムを指します。起動時刻は kubelet のサンプル、最終報告はノードのハートビートの時刻です。",
     "Create": "新規作成",
     "Create a copy of:": "コピーを作成:",
     "Create a key for your app or service": "アプリまたはサービス用のキーを作成",

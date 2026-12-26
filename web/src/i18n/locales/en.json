@@ -1754,6 +1754,7 @@
     "Coze": "Coze",
     "CPU": "CPU",
     "CPU Threshold (%)": "CPU Threshold (%)",
+    "CPU is shown in millicores. Memory usage is the working set. Storage is the root filesystem. The start time comes from the kubelet sample. Last seen is the node heartbeat.": "CPU is shown in millicores. Memory usage is the working set. Storage is the root filesystem. The start time comes from the kubelet sample. Last seen is the node heartbeat.",
     "Create": "Create",
     "Create a copy of:": "Create a copy of:",
     "Create a key for your app or service": "Create a key for your app or service",

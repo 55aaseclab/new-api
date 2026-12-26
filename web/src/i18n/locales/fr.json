@@ -1754,6 +1754,7 @@
     "Coze": "Coze",
     "CPU": "Processeur",
     "CPU Threshold (%)": "Seuil CPU (%)",
+    "CPU is shown in millicores. Memory usage is the working set. Storage is the root filesystem. The start time comes from the kubelet sample. Last seen is the node heartbeat.": "Le CPU est exprimé en millicœurs. La mémoire utilisée correspond à l’ensemble de travail. Le stockage désigne le système de fichiers racine. L’heure de démarrage provient du relevé kubelet. Le dernier signal correspond au battement de cœur du nœud.",
     "Create": "Créer",
     "Create a copy of:": "Créer une copie de :",
     "Create a key for your app or service": "Créer une clé pour votre application ou service",

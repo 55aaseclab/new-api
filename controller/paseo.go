@@ -192,6 +192,7 @@ type paseoInstance struct {
 	Runtime               *string  `json:"runtime"`
 	StartedAt             *int64   `json:"started_at"`
 	ReportedAt            *int64   `json:"reported_at"`
+	SampledAt             *int64   `json:"sampled_at"`
 }
 
 func ListPaseoInstances(c *gin.Context) {

@@ -1754,6 +1754,7 @@
     "Coze": "Coze",
     "CPU": "CPU",
     "CPU Threshold (%)": "CPU 阈值 (%)",
+    "CPU is shown in millicores. Memory usage is the working set. Storage is the root filesystem. The start time comes from the kubelet sample. Last seen is the node heartbeat.": "CPU 以毫核显示。内存使用量为工作集，存储指根文件系统。启动时间来自 kubelet 样本，最后上报是节点心跳时间。",
     "Create": "新建",
     "Create a copy of:": "创建副本：",
     "Create a key for your app or service": "为你的应用或服务创建密钥",
