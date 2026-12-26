@@ -70,6 +70,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	actions := make(chan string, 1)
 	stopRequests := make(chan struct{}, 1)
 	inventoryRequests := make(chan string, 1)
+	instanceRequests := make(chan struct{}, 1)
 	type launchPayload struct {
 		UserID          string `json:"user_id"`
 		APIKey          string `json:"api_key"`
@@ -83,6 +84,13 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			assert.Equal(t, http.MethodPost, r.Method)
 			stopRequests <- struct{}{}
 			w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		if r.URL.Path == "/internal/admin/instances" {
+			assert.Equal(t, http.MethodGet, r.Method)
+			assert.Empty(t, r.URL.RawQuery)
+			instanceRequests <- struct{}{}
+			w.Write([]byte(`{"instances":[{"name":"office-test","status":"online","role":"worker","sync":"partial","cpu_usage_millicores":0.875,"storage_used_bytes":null,"storage_capacity_bytes":321,"reported_at":1797980400,"sampled_at":1797980390,"address":"internal-only"}]}`))
 			return
 		}
 		if r.URL.Path == "/internal/admin/workspaces" {
@@ -152,9 +160,11 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	router := gin.New()
 	const adminPath = "/api/paseo/admin/workspaces"
 	const inventoryPath = "/api/paseo/workspaces"
+	const instancesPath = "/api/paseo/admin/instances"
 	router.POST(path, middleware.DisableCache(), middleware.UserAuth(), LaunchPaseo)
 	router.GET(inventoryPath, middleware.DisableCache(), middleware.UserAuth(), ListPaseoWorkspaces)
 	router.GET(adminPath, middleware.DisableCache(), middleware.AdminAuth(), ListPaseoWorkspaces)
+	router.GET(instancesPath, middleware.DisableCache(), middleware.AdminAuth(), ListPaseoInstances)
 	router.POST(adminPath+"/:id/stop", middleware.DisableCache(), middleware.AdminAuth(), StopPaseoWorkspace)
 	for _, tc := range []struct {
 		name     string
@@ -309,6 +319,42 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 					assert.NotContains(t, recorder.Body.String(), "worker-01")
 					assert.NotContains(t, recorder.Body.String(), "192.0.2.10")
 				}
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name  string
+		token string
+		want  int
+	}{
+		{name: "anonymous", want: http.StatusUnauthorized},
+		{name: "non-admin", token: access[0], want: http.StatusForbidden},
+		{name: "admin", token: access[4], want: http.StatusOK},
+	} {
+		t.Run("instance inventory "+tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, instancesPath+"?user_id=10", nil)
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, req)
+			require.Equal(t, tc.want, recorder.Code, recorder.Body.String())
+			assert.Contains(t, recorder.Header().Get("Cache-Control"), "no-store")
+			select {
+			case <-instanceRequests:
+				assert.Equal(t, http.StatusOK, tc.want)
+			default:
+				assert.NotEqual(t, http.StatusOK, tc.want)
+			}
+			if tc.want == http.StatusOK {
+				body := recorder.Body.String()
+				assert.Contains(t, body, `"name":"office-test"`)
+				assert.Contains(t, body, `"cpu_usage_millicores":0.875`)
+				assert.Contains(t, body, `"storage_used_bytes":null`)
+				assert.Contains(t, body, `"storage_capacity_bytes":321`)
+				assert.Contains(t, body, `"sampled_at":1797980390`)
+				assert.NotContains(t, body, "internal-only")
 			}
 		})
 	}

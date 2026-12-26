@@ -177,6 +177,45 @@ func ListPaseoWorkspaces(c *gin.Context) {
 	common.ApiSuccess(c, workspaces)
 }
 
+type paseoInstance struct {
+	Name                  string   `json:"name"`
+	Status                string   `json:"status"`
+	Role                  string   `json:"role"`
+	Sync                  string   `json:"sync"`
+	CPUUsageMillicores    *float64 `json:"cpu_usage_millicores"`
+	CPUCapacityMillicores *float64 `json:"cpu_capacity_millicores"`
+	MemoryUsedBytes       *int64   `json:"memory_used_bytes"`
+	MemoryCapacityBytes   *int64   `json:"memory_capacity_bytes"`
+	StorageUsedBytes      *int64   `json:"storage_used_bytes"`
+	StorageCapacityBytes  *int64   `json:"storage_capacity_bytes"`
+	Version               *string  `json:"version"`
+	Runtime               *string  `json:"runtime"`
+	StartedAt             *int64   `json:"started_at"`
+	ReportedAt            *int64   `json:"reported_at"`
+	SampledAt             *int64   `json:"sampled_at"`
+}
+
+func ListPaseoInstances(c *gin.Context) {
+	config, _, ok := paseoSessionConfiguration(c)
+	if !ok {
+		return
+	}
+	resp, err := config.Request(c.Request.Context(), http.MethodGet, "/internal/admin/instances", nil, nil)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to load instances."))
+		return
+	}
+	defer resp.Body.Close()
+	var listing struct {
+		Instances []paseoInstance `json:"instances"`
+	}
+	if resp.StatusCode != http.StatusOK || common.DecodeJsonBody(io.LimitReader(resp.Body, 1024*1024), &listing) != nil || listing.Instances == nil {
+		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to load instances."))
+		return
+	}
+	common.ApiSuccess(c, listing)
+}
+
 func StopPaseoWorkspace(c *gin.Context) {
 	config, _, ok := paseoSessionConfiguration(c)
 	if !ok {

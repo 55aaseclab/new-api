@@ -197,6 +197,7 @@ export function useWorkspaceColumns(
           )
         },
         sortUndefined: 'last',
+        filterFn: id === 'node_name' ? 'equals' : undefined,
         enableGlobalFilter: false,
       })),
       {
