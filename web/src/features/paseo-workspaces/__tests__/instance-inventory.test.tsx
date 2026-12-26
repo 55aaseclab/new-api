@@ -149,12 +149,12 @@ it('loads metrics when an administrator opens the Instances tab and refreshes th
   expect(within(offlineRow).getAllByRole('cell', { name: '—' })).toHaveLength(4)
   expect(
     within(onlineRow).getByRole('cell', {
-      name: 'Partially synced Last measured —',
+      name: 'Partially synced Oldest displayed sample —',
     })
   ).toBeVisible()
   expect(
     within(offlineRow).getByRole('cell', {
-      name: `Stale Last measured ${formatTimestampToDate(offline.sampled_at)}`,
+      name: `Stale Oldest displayed sample ${formatTimestampToDate(offline.sampled_at)}`,
     })
   ).toBeVisible()
 

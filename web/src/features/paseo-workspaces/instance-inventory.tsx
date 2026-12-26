@@ -114,7 +114,7 @@ export function InstanceInventory(props: {
             copyable={false}
           />{' '}
           <span className='text-muted-foreground' data-table-text='secondary'>
-            {t('Last measured {{time}}', { time: time(row.sampled_at) })}
+            {t('Oldest displayed sample {{time}}', { time: time(row.sampled_at) })}
           </span>
         </div>
       ),

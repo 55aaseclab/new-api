@@ -20,6 +20,7 @@
     "Last exit reason": "上次退出原因",
     "Shared workspace storage usage / limit": "共享工作区存储用量 / 上限",
     "Last measured {{time}}": "上次测量 {{time}}",
+    "Oldest displayed sample {{time}}": "所示指标最早采样 {{time}}",
     "Workspace ID": "工作区 ID",
     "No workspaces yet.": "暂无工作区。",
     "Stop workspace": "停止工作区",

@@ -20,6 +20,7 @@
     "Last exit reason": "Dernière raison de sortie",
     "Shared workspace storage usage / limit": "Utilisation / limite du stockage partagé",
     "Last measured {{time}}": "Dernière mesure le {{time}}",
+    "Oldest displayed sample {{time}}": "Échantillon affiché le plus ancien {{time}}",
     "Workspace ID": "ID de l’espace de travail",
     "No workspaces yet.": "Aucun espace de travail.",
     "Stop workspace": "Arrêter l’espace de travail",

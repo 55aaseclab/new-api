@@ -20,6 +20,7 @@
     "Last exit reason": "前回の終了理由",
     "Shared workspace storage usage / limit": "共有ワークスペースのストレージ使用量 / 上限",
     "Last measured {{time}}": "前回の測定 {{time}}",
+    "Oldest displayed sample {{time}}": "表示中の最も古い測定 {{time}}",
     "Workspace ID": "ワークスペース ID",
     "No workspaces yet.": "ワークスペースはまだありません。",
     "Stop workspace": "ワークスペースを停止",

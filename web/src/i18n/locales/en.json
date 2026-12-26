@@ -20,6 +20,7 @@
     "Last exit reason": "Last exit reason",
     "Shared workspace storage usage / limit": "Shared workspace storage usage / limit",
     "Last measured {{time}}": "Last measured {{time}}",
+    "Oldest displayed sample {{time}}": "Oldest displayed sample {{time}}",
     "Workspace ID": "Workspace ID",
     "No workspaces yet.": "No workspaces yet.",
     "Stop workspace": "Stop workspace",
