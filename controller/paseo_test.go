@@ -42,7 +42,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	common.SessionSecret = "paseo-synthetic-dashboard-session-secret"
 
 	var access []string
-	var userIDs []string
+	var userIDs, sessionIDs []string
 	for index, quota := range []int{100, 200, 0, 200, 200} {
 		label := "paseo-synthetic-" + strconv.Itoa(index)
 		user := &model.User{
@@ -57,6 +57,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		require.NoError(t, err)
 		userIDs = append(userIDs, strconv.Itoa(user.Id))
 		access = append(access, session.AccessToken)
+		sessionIDs = append(sessionIDs, session.Session.SID)
 		if index == 3 {
 			require.NoError(t, db.Model(user).Update("status", common.UserStatusDisabled).Error)
 		}
@@ -70,9 +71,10 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 	stopRequests := make(chan struct{}, 1)
 	inventoryRequests := make(chan string, 1)
 	type launchPayload struct {
-		UserID   string `json:"user_id"`
-		APIKey   string `json:"api_key"`
-		Language string `json:"language"`
+		UserID          string `json:"user_id"`
+		APIKey          string `json:"api_key"`
+		Language        string `json:"language"`
+		PortalSessionID string `json:"portal_session_id"`
 	}
 	received := make(chan launchPayload, 1)
 	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +133,8 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		switch action {
 		case "success":
 			w.Write([]byte(`{"url":"https://p-0123456789abcdef01234567.workspaces.example.test/__paseo/launch#` + strings.Repeat("a", 43) + `","startup_handoff":true}`))
+		case "ready":
+			w.Write([]byte(`{"url":"https://p-0123456789abcdef01234567.workspaces.example.test/__paseo/launch#` + strings.Repeat("a", 43) + `","startup_handoff":true,"ready_entry":true}`))
 		case "foreign origin":
 			w.Write([]byte(`{"url":"https://workspaces.example.test.evil.test/__paseo/launch#` + strings.Repeat("a", 43) + `"}`))
 		case "stopping":
@@ -158,15 +162,16 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 		action   string
 		expected int
 		user     string
+		sid      string
 	}{
 		{name: "anonymous", expected: http.StatusUnauthorized},
 		{name: "inactive", access: access[3], expected: http.StatusUnauthorized},
-		{name: "zero balance", access: access[2], action: "success", expected: http.StatusOK, user: userIDs[2]},
-		{name: "first owner", access: access[0], action: "success", expected: http.StatusOK, user: userIDs[0]},
-		{name: "second owner", access: access[1], action: "success", expected: http.StatusOK, user: userIDs[1]},
-		{name: "foreign origin", access: access[0], action: "foreign origin", expected: http.StatusBadGateway, user: userIDs[0]},
-		{name: "redirect", access: access[0], action: "redirect", expected: http.StatusBadGateway, user: userIDs[0]},
-		{name: "stopping", access: access[0], action: "stopping", expected: http.StatusConflict, user: userIDs[0]},
+		{name: "zero balance", access: access[2], action: "success", expected: http.StatusOK, user: userIDs[2], sid: sessionIDs[2]},
+		{name: "first owner", access: access[0], action: "ready", expected: http.StatusOK, user: userIDs[0], sid: sessionIDs[0]},
+		{name: "second owner", access: access[1], action: "success", expected: http.StatusOK, user: userIDs[1], sid: sessionIDs[1]},
+		{name: "foreign origin", access: access[0], action: "foreign origin", expected: http.StatusBadGateway, user: userIDs[0], sid: sessionIDs[0]},
+		{name: "redirect", access: access[0], action: "redirect", expected: http.StatusBadGateway, user: userIDs[0], sid: sessionIDs[0]},
+		{name: "stopping", access: access[0], action: "stopping", expected: http.StatusConflict, user: userIDs[0], sid: sessionIDs[0]},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.action != "" {
@@ -176,7 +181,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 					t.Fatal("previous expected provisioner request did not arrive")
 				}
 			}
-			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"user_id":"99999","language":"zhCN"}`))
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"user_id":"99999","language":"zhCN","portal_session_id":"client-supplied"}`))
 			if tc.access != "" {
 				req.Header.Set("Authorization", "Bearer "+tc.access)
 			}
@@ -190,6 +195,7 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 				case payload := <-received:
 					assert.Equal(t, tc.user, payload.UserID)
 					assert.Equal(t, "zh-CN", payload.Language)
+					assert.Equal(t, tc.sid, payload.PortalSessionID)
 					assert.Empty(t, payload.APIKey)
 				default:
 					t.Error("expected the bridge to receive the authenticated user ID")
@@ -198,6 +204,8 @@ func TestLaunchPaseoUsesLiveDashboardSession(t *testing.T) {
 			if tc.expected == http.StatusOK {
 				assert.Contains(t, recorder.Body.String(), "/__paseo/launch#")
 				assert.Contains(t, recorder.Body.String(), `"startup_handoff":true`)
+				assert.Equal(t, tc.action == "ready", strings.Contains(recorder.Body.String(), `"ready_entry":true`))
+				assert.NotContains(t, recorder.Body.String(), tc.sid)
 			} else {
 				assert.NotContains(t, recorder.Body.String(), "/__paseo/launch#")
 			}

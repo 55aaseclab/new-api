@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 func LaunchPaseo(c *gin.Context) {
@@ -35,11 +36,20 @@ func LaunchPaseo(c *gin.Context) {
 			return
 		}
 	}
+	// Bind the optional ready entry to the authenticated browser session only.
+	// Older callers and session identifiers continue through the launcher.
+	var portalSessionID string
+	if sid, err := uuid.Parse(identity.SessionID); err == nil && sid.String() == identity.SessionID {
+		portalSessionID = identity.SessionID
+	}
 	payload, err := common.Marshal(struct {
-		UserID   string `json:"user_id"`
-		Language string `json:"language"`
+		UserID          string `json:"user_id"`
+		Language        string `json:"language"`
+		PortalSessionID string `json:"portal_session_id,omitempty"`
 	}{
-		UserID: strconv.Itoa(identity.UserID), Language: paseoLanguage(input.Language),
+		UserID:          strconv.Itoa(identity.UserID),
+		Language:        paseoLanguage(input.Language),
+		PortalSessionID: portalSessionID,
 	})
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Unable to open chat"))
@@ -59,12 +69,14 @@ func LaunchPaseo(c *gin.Context) {
 		var launch struct {
 			URL            string `json:"url"`
 			StartupHandoff bool   `json:"startup_handoff,omitempty"`
+			ReadyEntry     bool   `json:"ready_entry,omitempty"`
 		}
 		err = common.DecodeJsonBody(io.LimitReader(resp.Body, 4097), &launch)
 		if err != nil || len(launch.URL) > 2048 || !config.AcceptsLaunchURL(launch.URL) {
 			common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to open chat"))
 			return
 		}
+		launch.ReadyEntry = launch.ReadyEntry && portalSessionID != ""
 		common.ApiSuccess(c, launch)
 	default:
 		common.ApiErrorStatus(c, http.StatusBadGateway, common.NewMessage("Unable to open chat"))

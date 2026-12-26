@@ -18,7 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PaseoChat } from './paseo-chat'
@@ -39,7 +46,9 @@ function renderPaseo() {
   const client = new QueryClient()
   render(
     <QueryClientProvider client={client}>
-      <PaseoChat />
+      <StrictMode>
+        <PaseoChat />
+      </StrictMode>
     </QueryClientProvider>
   )
 }
@@ -53,7 +62,10 @@ describe('Paseo chat', () => {
       loading: false,
     })
   })
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
 
   it('requests the current user launch and opens the returned ticket in the iframe', async () => {
     const url =
@@ -125,6 +137,91 @@ describe('Paseo chat', () => {
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.getByTitle('Paseo')).toBe(frame)
     expect(frame).not.toHaveAttribute('inert')
+  })
+
+  it('posts a ready workspace ticket to the existing iframe exactly once', async () => {
+    const origin = 'https://workspace.example.test'
+    const ticket = 'a'.repeat(43)
+    const submit = vi
+      .spyOn(HTMLFormElement.prototype, 'submit')
+      .mockImplementation(() => {})
+    mocks.post.mockResolvedValue({
+      data: {
+        success: true,
+        data: { url: `${origin}/__paseo/launch#${ticket}`, ready_entry: true },
+      },
+    })
+    renderPaseo()
+
+    const frame = (await screen.findByTitle('Paseo')) as HTMLIFrameElement
+    expect(frame).not.toHaveAttribute('src')
+    expect(frame).toHaveAttribute('inert')
+    expect(submit).toHaveBeenCalledTimes(1)
+    const form = submit.mock.contexts[0] as HTMLFormElement
+    expect(form.target).toBe(frame.name)
+    expect(form.action).toBe(`${origin}/`)
+    expect(form.method).toBe('post')
+    expect(new FormData(form).get('ticket')).toBe(ticket)
+    expect(document.body).not.toContainElement(form)
+
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        origin,
+        source: frame.contentWindow,
+        data: { type: 'mt-paseo:startup', state: 'ready' },
+      })
+    )
+    expect(frame).not.toHaveAttribute('inert')
+  })
+
+  it('requests one fresh ticket and uses the launcher after a verified fast entry fallback', async () => {
+    const origin = 'https://workspace.example.test'
+    const firstTicket = 'a'.repeat(43)
+    const nextTicket = 'b'.repeat(43)
+    const submit = vi
+      .spyOn(HTMLFormElement.prototype, 'submit')
+      .mockImplementation(() => {})
+    for (const ticket of [firstTicket, nextTicket]) {
+      mocks.post.mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            url: `${origin}/__paseo/launch#${ticket}`,
+            ready_entry: true,
+          },
+        },
+      })
+    }
+    renderPaseo()
+
+    const frame = (await screen.findByTitle('Paseo')) as HTMLIFrameElement
+    const sendFallback = (
+      sender = frame.contentWindow,
+      senderOrigin = origin
+    ) =>
+      fireEvent(
+        window,
+        new MessageEvent('message', {
+          origin: senderOrigin,
+          source: sender,
+          data: { type: 'mt-paseo:startup', state: 'fallback' },
+        })
+      )
+    sendFallback(window)
+    sendFallback(frame.contentWindow, 'https://other.example.test')
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    sendFallback()
+    sendFallback()
+
+    await waitFor(() =>
+      expect(screen.getByTitle('Paseo')).toHaveAttribute(
+        'src',
+        `${origin}/__paseo/launch?lang=zh-CN#${nextTicket}`
+      )
+    )
+    expect(mocks.post).toHaveBeenCalledTimes(2)
+    expect(submit).toHaveBeenCalledTimes(1)
   })
 
   it('gets a new launch when the gateway language changes', async () => {
